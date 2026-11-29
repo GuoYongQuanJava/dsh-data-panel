@@ -184,7 +184,7 @@ test('★ 点菜单「删除」→ 回调拿到 666，可以弹确认框', () =>
   assert.deepEqual(deleted, ['666'], '点「删除」要回调 onDelete("666")')
 })
 
-test('★ 函数组右键只有「重命名」，没有「删除」', () => {
+test('★ 函数组右键有「重命名」和「删除」两项', () => {
   h.reset()
   let tree = h.render(api.CategorySidebar, baseProps())
   const row = walk(tree, (n) => typeof n.props?.onContextMenu === 'function'
@@ -193,8 +193,10 @@ test('★ 函数组右键只有「重命名」，没有「删除」', () => {
   row.props.onContextMenu({ preventDefault: noop, stopPropagation: noop, clientX: 700, clientY: 400 })
   tree = h.render(api.CategorySidebar, baseProps())
   const items = walkDeep(tree, (n) => n.type === 'button' && typeof n.props?.onClick === 'function' && n.props?.className && String(n.props.className).includes('dp-ctx-item'), [], api)
-  assert.equal(items.length, 1, '函数组只给重命名')
+  // 2026-11-28 用户要求：函数组也要能删（连它下面的用例一起删）
+  assert.equal(items.length, 2, '函数组要给重命名 + 删除')
   assert.ok(textIn(items[0]).includes('重命名'))
+  assert.ok(textIn(items[1]).includes('删除'))
 })
 
 test('★ 「全部用例」不能右键（不挂 handler）', () => {
