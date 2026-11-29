@@ -45,8 +45,16 @@ window.__ModuleLoader__.load({
 .dp-tab-btn:active { background: var(--dsw-alias-bg-layer-4, #e9eaee); }
 .dp-tab-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #4d6bfe); outline-offset: 1px; }
 
-.dp-root, .dp-root *, .dp-detail, .dp-detail *, .dp-mask, .dp-mask * { box-sizing: border-box; }
-.dp-root, .dp-detail, .dp-mask {
+.dp-root, .dp-root *, .dp-detail, .dp-detail *, .dp-mask, .dp-mask *, .dp-toast, .dp-toast * { box-sizing: border-box; }
+/*
+ * ★ 这里只放**变量定义**，布局属性（height / overflow / background / 字体）另起一条规则。
+ *
+ * 历史坑（2026-11-28）：把 .dp-toast 加进这条规则的列表时，它连 height:100%、
+ * overflow:auto、background 一起继承了 —— 而 Toast 是 position:fixed 的浮层，
+ * height:100% 让它变成一个铺满整个视口的白色块，直接把右侧表格盖住。
+ * 变量要共享（toast 挂在 body 下，不在 .dp-root 里），布局绝不能共享。
+ */
+.dp-root, .dp-detail, .dp-mask, .dp-toast {
 	--dp-bg: var(--dsw-alias-bg-layer-1, #ffffff);
 	--dp-bg2: var(--dsw-alias-bg-layer-2, #f7f8fa);
 	--dp-bg3: var(--dsw-alias-bg-layer-3, #f2f3f5);
@@ -60,6 +68,9 @@ window.__ModuleLoader__.load({
 	--dp-danger: var(--dsw-alias-label-error, #f54a45);
 	--dp-success: var(--dsw-alias-label-success, #2ea121);
 	--dp-warning: var(--dsw-alias-label-warning, #ff8800);
+}
+/* 面板容器与详情的布局底座（Toast 不在这条里，见上面的说明）。 */
+.dp-root, .dp-detail, .dp-mask {
 	height: 100%;
 	overflow: auto;
 	background: var(--dp-bg);
@@ -518,6 +529,89 @@ div.dp-stat:hover { border-color: color-mix(in srgb, var(--dp-brand) 4%, var(--d
 .dp-code-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; color: var(--dp-text3); font-size: 11px; }
 .dp-code-meta code { font-family: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace; }
 .dp-mask { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15, 18, 24, .36); backdrop-filter: blur(2px); animation: dp-fade .14s ease; }
+/*
+ * 顶部浮层提示（Toast）。
+ *
+ * 定位固定、水平居中、贴顶 16px；z-index 100 压在弹窗遮罩（80）之上 ——
+ * 弹窗里点「确定」触发的提示（如「功能项已存在」）也要能被看见。
+ * pointer-events 只开在提示条本身，避免透明区域挡住下面的按钮。
+ */
+/*
+ * 浮层外壳：铺满视口的定位层，**不吃鼠标事件**。
+ *
+ * 为什么要这一层：锚定到面板中心时，提示条会落在面板上部，
+ * 如果外壳参与命中测试，面板顶部的页签、统计块、工具栏按钮就点不动了。
+ * pointer-events:none 让点击穿透，只把提示条本身恢复成可交互。
+ *
+ * ★ 提示条在外壳里用 absolute 定位（相对外壳的视口矩形），
+ *   不用 fixed —— 内核层 fixed 是相对视口，还要自己重复算一遍视口偏移。
+ */
+.dp-toast-layer {
+	position: fixed;
+	inset: 0;
+	z-index: 100;
+	pointer-events: none;
+}
+.dp-toast {
+	position: absolute;
+	top: 16px;
+	left: 50%;
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	/*
+	 * 只给内容宽度，绝不铺满：一旦带 height/inset 就会被拉成整屏
+	 * （2026-11-28 的真实 bug，见上方 .dp-root 那条规则的注释）。
+	 */
+	width: max-content;
+	max-width: min(560px, calc(100vw - 32px));
+	padding: 9px 10px 9px 14px;
+	border: 1px solid var(--dp-border);
+	border-radius: 10px;
+	background: var(--dp-bg);
+	color: var(--dp-text);
+	/* 字体要自己写：它不再继承 .dp-root 那条布局规则（toast 挂在 body 下）。 */
+	font-family: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+	font-size: 13px;
+	line-height: 1.5;
+	box-shadow: 0 8px 24px rgba(15, 18, 24, .18);
+	animation: dp-toast-in .16s ease;
+	/* 外壳放行事件，这里要收回来，否则关闭按钮点不动。 */
+	pointer-events: auto;
+}
+/*
+ * 锚定到面板 / tab 栏时的样式。
+ *
+ * ★★ 这里**必须保留** translateX(-50%)，不能写 transform: none。
+ *
+ * 2026-11-29 事故：这里曾经是 transform: none，而 JS 传过来的 left 是
+ * **中心点坐标**（rect.left + rect.width/2）。去掉 -50% 后 left 被当成
+ * "左边缘"用，提示条整体右偏了自身宽度的一半（约 56px）。
+ * 用户对比两帧截图发现「同一个已刷新位置会跳」。
+ *
+ * 只放宽 max-width：窄栏里长文案要能换行，不能伸出去。
+ *
+ * 注意：CSS 是模板字符串，注释里**绝对不能出现反引号**（会提前闭合字符串）。
+ */
+.dp-toast.is-anchored { max-width: min(560px, calc(100vw - 48px)); }
+.dp-toast-text { min-width: 0; word-break: break-word; }
+.dp-toast-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--dp-text3); cursor: pointer; transition: background .12s, color .12s; }
+.dp-toast-close:hover { background: var(--dp-bg3); color: var(--dp-text); }
+.dp-toast-close:focus-visible { outline: none; color: var(--dp-text); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dp-brand) 40%, transparent); }
+/*
+ * 入场动画：只做淡入 + 轻微上滑，**不要再碰 transform 的 X 分量**。
+ *
+ * ★ 2026-11-29 事故的另一半原因：
+ *   动画里写死了 transform: translate(-50%, 0)，
+ *   而动画运行期间/结束时这个值会覆盖基础样式的 transform。
+ *   一旦锚定态想用 transform: none，就会被动画改回 -50%，
+ *   于是「刚出现」和「稳定后」两帧位置不一样 —— 用户看到的那次位移。
+ *   现在统一由基础样式负责 -50%，动画只动 Y：
+ *   用 translateY 而不是 translate，X 分量就完全交给基础样式。
+ */
+@keyframes dp-toast-in { from { opacity: 0; translate: 0 -6px; } to { opacity: 1; translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .dp-toast { animation: none; } }
 .dp-modal { display: flex; flex-direction: column; width: min(640px, 100%); max-height: 86vh; overflow: hidden; border: 1px solid var(--dp-border); border-radius: 16px; background: var(--dp-bg); box-shadow: 0 24px 80px rgba(0, 0, 0, .24); animation: dp-pop .16s ease; }
 .dp-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 12px; }
 .dp-modal-title { margin: 0; font-size: 16px; font-weight: 620; letter-spacing: -.01em; }
@@ -810,13 +904,6 @@ div.dp-stat:hover { border-color: color-mix(in srgb, var(--dp-brand) 4%, var(--d
 	 */
 	.it-toolbar-actions { margin-left: 0; flex: 1 1 auto; justify-content: flex-end; }
 }
-.it-notice { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; padding: 8px 11px; border: 1px solid color-mix(in srgb, var(--dp-brand) 30%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dp-brand) 6%, transparent); color: var(--dp-text); font-size: 12px; }
-/* 提示文字占据剩余空间，长文案自动换行，不与关闭按钮挤在一起 */
-.it-notice-text { flex: 1 1 auto; min-width: 0; line-height: 1.5; }
-/* 关闭按钮：贴右上，默认淡出，hover 才明显 —— 保持提示条本身不抢视觉 */
-.it-notice-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin: -2px -4px 0 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--dp-text3); cursor: pointer; transition: background .12s, color .12s; }
-.it-notice-close:hover { background: color-mix(in srgb, var(--dp-text) 10%, transparent); color: var(--dp-text); }
-.it-notice-close:focus-visible { outline: none; color: var(--dp-text); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dp-brand) 40%, transparent); }
 
 /* 场景侧栏 + 表格 */
 .it-board { display: flex; align-items: flex-start; gap: 10px; }
@@ -884,6 +971,11 @@ div.dp-stat:hover { border-color: color-mix(in srgb, var(--dp-brand) 4%, var(--d
 .it-table th { padding: 8px 7px; border-bottom: 1px solid var(--dp-border); background: var(--dp-bg2); color: var(--dp-text3); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-align: center; white-space: nowrap; }
 .it-table td { padding: 9px 7px; border-bottom: 1px solid var(--dp-border2); color: var(--dp-text2); vertical-align: middle; text-align: center; }
 .it-table td.it-left { text-align: left; }
+/*
+ * 「测试时间」列：格式是 年-月-日 时:分:秒（19 个字符），窄栏里必须不许折行，
+ * 否则一行时间会被拆成两行、把整行撑高。列宽见各表 th 的 150px。
+ */
+.it-table td.it-time-cell { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .it-table tbody tr:last-child td { border-bottom: 0; }
 .it-table tr.is-open > td { background: color-mix(in srgb, var(--dp-brand) 4%, transparent); }
 .it-case-id { color: var(--dp-text2); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; }
@@ -1235,7 +1327,7 @@ div.dp-stat:hover { border-color: color-mix(in srgb, var(--dp-brand) 4%, var(--d
 .it-root.is-narrow .it-step-row .it-step-col-3 { display: none; }
 
 /* 参考图的淡紫灰视觉：仅覆盖颜色、圆角、边框与阴影，不改变布局和交互。 */
-.dp-root, .dp-detail, .dp-mask {
+.dp-root, .dp-detail, .dp-mask, .dp-toast {
 	--dp-brand: #7c6ee6;
 	--dp-page: color-mix(in srgb, var(--dp-brand) 4%, var(--dp-bg));
 	--dp-border: color-mix(in srgb, var(--dp-brand) 6%, var(--dsw-alias-border-l1, #e5e6eb));
@@ -1698,6 +1790,22 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 			var d = new Date(time);
 			function pad(n) { return n < 10 ? "0" + n : String(n); }
 			return pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+		}
+
+		/**
+		 * ISO 时间转「2026-11-17 10:24:36」；空值给「—」。
+		 *
+		 * 测试步骤页的执行记录、测试报告页的「测试时间」列用它：
+		 * 这两处的语义是「这一次执行发生在哪一刻」，同一分钟里可能跑好几条，
+		 * 只到分钟会让人分不清先后，所以精确到秒（用户 2026-11-28 要求）。
+		 */
+		function itDateTime(iso) {
+			var time = Date.parse(iso);
+			if (!Number.isFinite(time)) return "—";
+			var d = new Date(time);
+			function pad(n) { return n < 10 ? "0" + n : String(n); }
+			return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate())
+				+ " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
 		}
 
 		/** ISO 时间转「2026-11-17」；空值给「—」。用例表的「生成时间」列用日期就够。 */
@@ -2621,6 +2729,347 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 			}, value || "—");
 		}
 
+/*
+		 * 顶部浮层提示（toast）：3 秒后自动消失，可点 X 提前关闭。
+		 *
+		 * ── 为什么用「原生 DOM 单例」而不是 React 组件 ──────────────────────
+		 *
+		 * 之前是 React 组件 + createPortal：每个面板实例各自渲染一个 portal 到
+		 * document.body。只要页面上同时存在两个面板树，就会出现两个浮层。
+		 * 而这种情况是会真实发生的：
+		 *   · DSH 的 patchReload 是 live，热更新后旧树还没卸载；
+		 *   · 宿主可能同时挂载同一 slot 的两个视图（一个 display:none 隐藏）。
+		 * 面板本身被隐藏时看不出来，但 portal 出去的浮层不受 display:none 约束，
+		 * 用户就看到两个「已刷新」。
+		 *
+		 * 试过用 document.body 上的时间戳做仲裁，但它依赖 effect 执行顺序和
+		 * requestAnimationFrame 的时机，仍然会漏 —— 用户复测依旧两个。
+		 *
+		 * 现在改成：**DOM 里永远只有一个 .dp-toast-layer 节点**。
+		 * 谁要显示就复用/接管那个节点，后来者直接改写内容。
+		 * 这不是「尽量只显示一个」，而是结构上不可能有两个 ——
+		 * 因为创建节点的入口只有一个，且每次都先查 DOM 里是否已存在。
+		 *
+		 * 代价：组件不再是声明式渲染，要自己建 DOM。但一段 40 行的 DOM 代码
+		 * 换来「无论如何都不会重复」，比反复调仲裁时序划算。
+		 *
+		 * ── 显示位置 ────────────────────────────────────────────────────
+		 * 优先贴进面板上方那条 tab 栏空白（用户指定的位置，不遮任何内容）。
+		 * 定位靠几何关系推导（面板顶端与其容器顶端之间 20~60px 的空白），
+		 * 不靠类名 —— better-sidebar 的类名是 CSS Modules 哈希过的。
+		 * 找不到 tab 栏退回面板顶部居中，再退不到退回视口居中。
+		 */
+
+		/*
+		 * 浮层单例。
+		 *
+		 * ★★ 关键：状态一律以 **DOM 为准**，不能用模块级变量做唯一依据。
+		 *
+		 * 真实事故（2026-11-29，用户实测两轮仍是两个「已刷新」）：
+		 * DSH 的 patchReload 是 live，热更新会**换掉整个模块作用域**。
+		 * 旧模块创建的 `.dp-toast-layer` 还挂在 DOM 上，
+		 * 但新模块里的模块级变量是 null —— 它以为没有浮层，于是又建一个。
+		 * 结果 DOM 里两个，怎么做时序仲裁都没用，因为双方根本不在同一个作用域里。
+		 *
+		 * 所以查存在性必须查 DOM：
+		 *   document.querySelector('.dp-toast-layer')
+		 * 这样无论模块被换掉多少次，只要 DOM 里已有节点就复用它。
+		 */
+		var TOAST_LAYER_CLASS = "dp-toast-layer";
+
+		/** 取出 DOM 里现有的那个浮层节点（没有则 null）。 */
+		function findToastLayer() {
+			if (typeof document === "undefined" || !document.body) return null;
+			// 可能残留多个（历史版本留下的）：全部收掉，只留一个。
+			var layers = document.body.querySelectorAll("." + TOAST_LAYER_CLASS);
+			if (!layers || typeof layers.length !== "number" || layers.length === 0) return null;
+			for (var i = 1; i < layers.length; i += 1) {
+				var extra = layers[i];
+				if (extra && extra.parentNode) {
+					try { extra.parentNode.removeChild(extra); } catch (ignored) { /* ignore */ }
+				}
+			}
+			return layers[0];
+		}
+
+		/**
+		 * 把浮层节点从 DOM 里彻底摘掉（换文案 / 关闭 / 卸载共用）。
+		 *
+		 * 收拾的是 DOM 里的节点 + 它身上挂的运行时状态（timer / onClose），
+		 * 不依赖任何模块级变量 —— 见上面关于热更新的说明。
+		 */
+		function destroyToastNode() {
+			var layer = findToastLayer();
+			if (layer === null) return;
+			// 运行时状态挂在节点自己身上，跨模块也能读到。
+			var state = layer.__dpToast || null;
+			if (state !== null) {
+				if (state.timer) { clearTimeout(state.timer); state.timer = 0; }
+			}
+			if (layer.parentNode) {
+				try { layer.parentNode.removeChild(layer); } catch (ignored) { /* 已被别人移除 */ }
+			}
+			// 关掉的浮层要让外面的状态也归零，否则文案一直「非空」，
+			// 下次同名提示会被当成「没变化」而不重新显示。
+			if (state !== null && typeof state.onClose === "function") {
+				var cb = state.onClose;
+				state.onClose = null;
+				try { cb(); } catch (ignored) { /* 回调出错不影响收尾 */ }
+			}
+		}
+
+		/**
+		 * 算浮层该放哪。
+		 *
+		 * @param anchor 面板根节点（可能为 null）
+		 * @returns {{left:number, top:number, maxWidth:number}|null} null = 交给 CSS 居中
+		 */
+		function toastAnchorBox(anchor) {
+			function rectOf(node) {
+				if (!node || typeof node.getBoundingClientRect !== "function") return null;
+				var rect = node.getBoundingClientRect();
+				// 0 宽高说明元素被 display:none 隐藏，当作量不到。
+				if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+				return rect;
+			}
+			var panel = rectOf(anchor);
+			if (panel === null) return null;
+			var pad = 12;
+			/*
+			 * 找 tab 栏：从面板根节点往上走，看哪一层的「自身顶端」比父容器顶端
+			 * 低出 20~60px 的空白 —— 那段就是右侧栏的 tab 栏（宿主把 tab 栏和
+			 * 面板正文放在同一个容器里，tab 栏高 34px）。
+			 */
+			var node = anchor;
+			for (var depth = 0; depth < 8 && node; depth += 1) {
+				var parent = node.parentElement;
+				if (!parent) break;
+				var parentRect = rectOf(parent);
+				var selfRect = rectOf(node);
+				if (parentRect !== null && selfRect !== null) {
+					var gap = Math.round(selfRect.top - parentRect.top);
+					if (gap >= 20 && gap <= 60) {
+						return {
+							left: Math.round(parentRect.left + parentRect.width / 2),
+							// 垂直居中到 tab 栏那条空白里（提示条约 30px 高）。
+							top: Math.round(parentRect.top + (gap - 30) / 2),
+							maxWidth: Math.max(220, Math.round(parentRect.width) - pad * 2)
+						};
+					}
+				}
+				node = parent;
+			}
+			// 找不到 tab 栏：贴在面板内容顶端居中。
+			return {
+				left: Math.round(panel.left + panel.width / 2),
+				top: Math.round(panel.top) + pad,
+				maxWidth: Math.max(220, Math.round(panel.width) - pad * 2)
+			};
+		}
+
+/**
+		 * 显示/更新那条唯一的浮层。
+		 *
+		 * ★ 一切以 DOM 为准：先 findToastLayer() 看 DOM 里有没有，
+		 *   有就复用、没有才建。运行时状态（timer / owner / onClose）
+		 *   挂在节点自己的 `__dpToast` 上，而不是模块变量 ——
+		 *   热更新会换掉模块作用域，模块变量会丢，节点上的数据不会。
+		 *
+		 * @param props.text      文案；空串 = 收掉浮层
+		 * @param props.testId    可选：给内部节点打 data-it，测试与排查用
+		 * @param props.onClose   关闭回调（父组件把状态置空）
+		 * @param props.duration  毫秒，默认 3000
+		 * @param props.anchorRef 可选：面板根节点的 ref，用来算显示位置
+		 * @param props.owner     调用方标识（同一面板复用同一个对象）
+		 */
+		function showToast(props) {
+			var text = typeof props.text === "string" ? props.text : "";
+			if (typeof document === "undefined" || !document.body) return;
+
+			var layer = findToastLayer();
+			var state = layer === null ? null : (layer.__dpToast || null);
+
+			if (text === "") {
+				/*
+				 * 只收自己那一个：如果当前浮层已经被别的面板接管，说明那个面板
+				 * 正在显示自己的提示，不该被我们清掉。
+				 */
+				if (state !== null && state.owner === props.owner) destroyToastNode();
+				return;
+			}
+
+			if (layer === null) {
+				// ── 首次：建节点（这是整个插件里唯一创建浮层的地方）──
+				layer = document.createElement("div");
+				layer.className = TOAST_LAYER_CLASS;
+				var box = document.createElement("div");
+				box.className = "dp-toast";
+				box.setAttribute("role", "status");
+				box.setAttribute("aria-live", "polite");
+				var textEl = document.createElement("span");
+				textEl.className = "dp-toast-text";
+				var closeEl = document.createElement("button");
+				closeEl.type = "button";
+				closeEl.className = "dp-toast-close";
+				closeEl.title = "关闭提示";
+				closeEl.setAttribute("aria-label", "关闭提示");
+				// 关闭图标与 Icon 组件里的 close 同一形状（m6 6 12 12 / m18 6-12 12）。
+				closeEl.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" '
+					+ 'stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'
+					+ '<path d="m6 6 12 12"></path><path d="m18 6-12 12"></path></svg>';
+				box.appendChild(textEl);
+				box.appendChild(closeEl);
+				layer.appendChild(box);
+				document.body.appendChild(layer);
+
+				/*
+				 * 状态挂在节点上（不是模块变量）：
+				 * 热更新后新模块能从这个节点读回上一次的状态。
+				 */
+				layer.__dpToast = { box: box, textEl: textEl, closeEl: closeEl, timer: 0, owner: null, onClose: null };
+				state = layer.__dpToast;
+				closeEl.addEventListener("click", function () {
+					// 点 X：收掉浮层，并通知当前 owner 把状态置空。
+					destroyToastNode();
+				});
+			}
+
+			// ── 接管：文案、位置、归属、回调全部改成本次的 ──
+			/*
+			 * 接管前先把原主人的状态清掉。
+			 *
+			 * 为什么必须清：原面板的 notice 一直非空的话，它下次再点刷新产生的
+			 * 「已刷新」在它自己看来是「没有变化」，但 DOM 上这条已经被别人接管，
+			 * 于是那句提示永远不会再出现 —— 表现为「点刷新没反应」。
+			 * 清掉后原面板状态归零，下次触发会重新走一遍 showToast。
+			 */
+			if (state.owner !== null && state.owner !== props.owner && typeof state.onClose === "function") {
+				var previous = state.onClose;
+				state.onClose = null;
+				try { previous(); } catch (ignored) { /* 回调出错不影响接管 */ }
+			}
+			state.owner = props.owner;
+			state.onClose = typeof props.onClose === "function" ? props.onClose : null;
+			state.textEl.textContent = text;
+			if (props.testId) {
+				state.box.setAttribute("data-it", props.testId);
+				state.textEl.setAttribute("data-it", props.testId + "-text");
+				state.closeEl.setAttribute("data-it", props.testId + "-close");
+			} else {
+				// 不带 testId 时要清掉上一个主人留下的，否则排查时会被误导。
+				state.box.removeAttribute("data-it");
+				state.textEl.removeAttribute("data-it");
+				state.closeEl.removeAttribute("data-it");
+			}
+
+			var where = toastAnchorBox(props.anchorRef && props.anchorRef.current);
+			if (where === null) {
+				// 量不到：交给 CSS 的视口居中。
+				state.box.className = "dp-toast";
+				state.box.style.left = "";
+				state.box.style.top = "";
+				state.box.style.maxWidth = "";
+			} else {
+				state.box.className = "dp-toast is-anchored";
+				state.box.style.left = where.left + "px";
+				state.box.style.top = where.top + "px";
+				state.box.style.maxWidth = Math.min(where.maxWidth, 560) + "px";
+			}
+
+			// ── 重新计时：同一句话再点一次也要从头开始算 3 秒 ──
+			if (state.timer) clearTimeout(state.timer);
+			var duration = Number(props.duration) > 0 ? Number(props.duration) : 3000;
+			state.timer = setTimeout(function () {
+				// 收的时候再确认一次：这期间可能已被别的面板接管。
+				var current = findToastLayer();
+				if (current !== null && current.__dpToast === state) destroyToastNode();
+			}, duration);
+		}
+
+		/**
+		 * 组件形态的壳：把 props 转交给 showToast，自己不渲染任何东西。
+		 *
+		 * 为什么不直接让调用方调 showToast：
+		 * 调用方是 React 组件，需要在 text 变化 / 卸载时自动挂载与清理。
+		 * 用 useEffect 做这一层薄接线，既保留声明式的调用方式，
+		 * 又保证 DOM 里只有一份浮层。
+		 *
+		 * ★ 依赖必须收成 [text]：
+		 *   showToast 每次调用都会重置 3 秒计时器。effect 不带依赖数组的话，
+		 *   面板上任何无关的状态变化（滚动、输入、鼠标）都会重跑它，
+		 *   计时器被无限续命 —— 表现就是「提示一直不消失」。
+		 *
+		 * ★ owner 用 useRef 生成一个稳定的对象标识：
+		 *   两个面板各自持有不同 owner，收浮层时只收自己那一份，
+		 *   不会出现「A 面板把我 B 面板的提示关掉了」。
+		 */
+		function Toast(props) {
+			var ownerRef = useRef(null);
+			if (ownerRef.current === null) ownerRef.current = {};
+
+			useEffect(function () {
+				showToast({
+					text: props.text,
+					testId: props.testId,
+					onClose: props.onClose,
+					duration: props.duration,
+					anchorRef: props.anchorRef,
+					owner: ownerRef.current
+				});
+			}, [props.text]);
+
+			/*
+			 * 位置跟随：面板被拖宽、切页签、窗口缩放后要重新贴到 tab 栏。
+			 * 单独一个 effect 只做重定位，**不重置计时器** ——
+			 * 合到上面那个 effect 里的话，每次 resize 都会给提示续命。
+			 */
+			useEffect(function () {
+				if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+				function reposition() {
+					var layer = findToastLayer();
+					if (layer === null || !layer.__dpToast) return;
+					var state = layer.__dpToast;
+					if (state.owner !== ownerRef.current) return;
+					var where = toastAnchorBox(props.anchorRef && props.anchorRef.current);
+					if (where === null) {
+						state.box.className = "dp-toast";
+						state.box.style.left = "";
+						state.box.style.top = "";
+						state.box.style.maxWidth = "";
+						return;
+					}
+					state.box.className = "dp-toast is-anchored";
+					state.box.style.left = where.left + "px";
+					state.box.style.top = where.top + "px";
+					state.box.style.maxWidth = Math.min(where.maxWidth, 560) + "px";
+				}
+				window.addEventListener("resize", reposition);
+				// 面板内部滚动时锚点会移动（.dp-root 自己是 overflow:auto），capture 兜住。
+				window.addEventListener("scroll", reposition, true);
+				return function () {
+					window.removeEventListener("resize", reposition);
+					window.removeEventListener("scroll", reposition, true);
+				};
+			}, []);
+
+			// 卸载时收掉自己那条（面板被关掉 / 切走时不留残影）。
+			useEffect(function () {
+				return function () {
+					var layer = findToastLayer();
+					if (layer === null || !layer.__dpToast) return;
+					if (layer.__dpToast.owner !== ownerRef.current) return;
+					// 卸载不需要回调父组件，直接摘节点即可。
+					var state = layer.__dpToast;
+					if (state.timer) clearTimeout(state.timer);
+					if (layer.parentNode) {
+						try { layer.parentNode.removeChild(layer); } catch (ignored) { /* ignore */ }
+					}
+				};
+			}, []);
+
+			return null;
+		}
+
 		function Modal(props) {
 			useEffect(function () {
 				function onKey(event) {
@@ -2965,6 +3414,11 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 		 *   "function"（默认）—— 给选中的用例设置「被测函数」，带 datalist 可选已有函数
 		 *   "layer"          —— 新建 / 重命名「自定义层级」，纯文本、60 字符上限
 		 * 两者校验规则不同（函数 240 / 层级 60，层级还禁用内置名），所以必须分开。
+		 *
+		 * props.taken（可选）—— 已存在的名字清单，用来在**弹窗内就地**报重名。
+		 *   以前重名要等后端回 409，那时弹窗已经关了，错误只落在页面上的红条里，
+		 *   用户的感觉是「点了确定，什么都没发生」。
+		 * props.ignoreName —— 重命名时传原名：改成自己不算重名。
 		 */
 		function CategoryPrompt(props) {
 			var layerMode = props.mode === "layer";
@@ -2975,6 +3429,15 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 			var error = errorState[0];
 			var setError = errorState[1];
 
+			/** 名字是否已被占用（重命名的原名不算被占用）。 */
+			function takenBy(name) {
+				var list = Array.isArray(props.taken) ? props.taken : [];
+				if (list.length === 0) return false;
+				var ignore = typeof props.ignoreName === "string" ? props.ignoreName.trim() : "";
+				if (ignore !== "" && name === ignore) return false;
+				return list.some(function (item) { return typeof item === "string" && item.trim() === name; });
+			}
+
 			function submit() {
 				var name = value.trim();
 				if (layerMode) {
@@ -2982,6 +3445,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 					// 函数组重命名不复用层级的命名约束（层级不叫「默认」，函数可以）
 					if (!props.skipLayerChecks && name === "默认") { setError("「默认」是内置层级，换个名字"); return; }
 					if (name.length > 60) { setError(props.skipLayerChecks ? "函数名最多 60 个字符" : "层级名最多 60 个字符"); return; }
+					if (!props.skipLayerChecks && takenBy(name)) { setError("层级「" + name + "」已存在，换个名字"); return; }
 					props.onSubmit(name);
 					return;
 				}
@@ -2999,7 +3463,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 				]
 			},
 				layerMode
-					? h(Field, { label: "层级名称", full: true, hint: "填新名字就是新建一个层级；建好后可以把用例放进去。" },
+					? h(Field, { label: "层级名称", full: true },
 						h("input", {
 							className: "dp-input",
 							value: value,
@@ -3012,7 +3476,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 					)
 					: h(FunctionField, { value: value, functions: props.functions, listId: "dp-bulk-functions", onChange: function (next) { setValue(next); setError(""); } }),
 				layerMode ? null : h("p", { className: "dp-hint" }, "填写已有或新的被测函数；清空后确定可解除所选用例的函数关联。"),
-				error ? h("p", { className: "dp-hint", style: { color: "var(--dp-danger)" } }, error) : null
+				error ? h("p", { className: "dp-hint", "data-it": "layer-name-error", style: { color: "var(--dp-danger)" } }, error) : null
 			);
 		}
 
@@ -3022,41 +3486,45 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 		 * 为什么不直接复用 CategoryPrompt：它的校验文案是「层级名不能为空」，
 		 * 在集成侧会让人以为改到了单元测试的层级。这里字段名、提示、上限都按功能项来，
 		 * 上限 30 与用例编辑器里的 `scenario: 30` 同一口径 —— 超了会被用例表单拒掉。
+		 *
+		 * 重名在这里就地报错（props.taken 是当前版本已有的功能项名）：
+		 * 以前要等 createFeature / renameFeature 往提示条写一句，弹窗已经关了，
+		 * 用户看到的是「点了确定，什么也没发生」。
 		 */
 		function FeaturePrompt(props) {
-			var valueState = useState("");
+			var valueState = useState(props.initialValue || "");
 			var value = valueState[0];
 			var setValue = valueState[1];
 			var errorState = useState("");
 			var error = errorState[0];
 			var setError = errorState[1];
 
+			var renaming = props.mode === "rename";
+
 			function submit() {
 				var name = value.trim();
 				if (name === "") { setError("功能项名称不能为空"); return; }
 				if (name.length > 30) { setError("功能项名称最多 30 个字符"); return; }
+				// 名字是功能项在侧栏里的唯一标识，重名必须当场拦下。
+				var list = Array.isArray(props.taken) ? props.taken : [];
+				var ignore = renaming && typeof props.initialValue === "string" ? props.initialValue.trim() : "";
+				var dup = name !== ignore && list.some(function (item) {
+					return typeof item === "string" && item.trim() === name;
+				});
+				if (dup) { setError("功能项「" + name + "」已存在，换个名字"); return; }
 				props.onSubmit(name);
 			}
 
-			var renaming = props.mode === "rename";
 			return h(Modal, {
 				title: renaming ? "重命名功能项" : "新建功能项",
-				subtitle: renaming
-					? "当前：" + (props.initialValue || "")
-					: "功能项是用例的分组维度，属于当前用例版本",
+				subtitle: renaming ? "当前：" + (props.initialValue || "") : null,
 				onClose: props.onClose,
 				footer: [
 					h(Button, { key: "cancel", onClick: props.onClose }, "取消"),
 					h(Button, { key: "ok", variant: "primary", "data-it": "feature-name-ok", onClick: submit }, "确定")
 				]
 			},
-				h(Field, {
-					label: "功能项名称",
-					full: true,
-					hint: renaming
-						? "改名后，测试用例页与测试步骤页里的这一段会同时换名字。"
-						: "建好后可以把用例归到这一项下；名称在当前版本内不能重复。"
-				},
+				h(Field, { label: "功能项名称", full: true },
 					h("input", {
 						className: "dp-input",
 						value: value,
@@ -3067,7 +3535,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 						onKeyDown: function (event) { if (event.key === "Enter") submit(); }
 					})
 				),
-				error ? h("p", { className: "dp-hint", style: { color: "var(--dp-danger)" } }, error) : null
+				error ? h("p", { className: "dp-hint", "data-it": "feature-name-error", style: { color: "var(--dp-danger)" } }, error) : null
 			);
 		}
 
@@ -4053,6 +4521,8 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 			var runRefreshState = useState(0);
 			var runRefreshTick = runRefreshState[0];
 			var setRunRefreshTick = runRefreshState[1];
+			// 面板根节点：Toast 要按它的实测矩形居中（见 Toast 的注释）。
+			var rootRef = useRef(null);
 			// 每条用例已执行的次数（来自 run list）。
 			var runCountsState = useState({});
 			var runCounts = runCountsState[0];
@@ -4593,10 +5063,29 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 			}
 
 			function refresh() {
+				/*
+				 * 点刷新要给可感知的反馈，与集成测试页保持一致（用户 2026-11-29 要求）。
+				 *
+				 * 为什么必须有：数据没变化时界面本来就一样，不给一句话就分不清
+				 * 「刷新了但没变」和「点了没生效」。集成页那时也是同一个问题，
+				 * 那句「已刷新」就是这么来的。
+				 *
+				 * 走 runResult 而不是 savedHint：它是 Toast 的第一优先字段
+				 * （见 DataPanelView 里 Toast 的 text 取值），
+				 * 而且「正在…／已刷新」本来就属于执行/操作反馈那一类。
+				 */
+				setRunResult("正在刷新…");
 				// 保持展开，通知各行只读取一次最新执行结果。
 				setAwaiting({});
 				setRunRefreshTick(function (n) { return n + 1; });
-				store.load(true).catch(function () {});
+				store.load(true)
+					.then(function () {
+						setRunResult("已刷新");
+					})
+					.catch(function (failure) {
+						// 失败原因同时落到页内错误条（store.setError），这里只做即时提示。
+						setRunResult("刷新失败：" + (failure && failure.message ? failure.message : String(failure)));
+					});
 			}
 
 			/**
@@ -4718,6 +5207,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 			// 本组件现在只由右侧栏那个 tab 装载，不再有"主区形态"。
 			return h("div", {
 				className: cn("dp-root", docked ? "dp-docked" : ""),
+				ref: rootRef,
 				// 切到集成测试时只隐藏，不卸载：回来时搜索、分页、勾选都还在。
 				style: hidden ? { display: "none" } : null
 			},
@@ -4816,9 +5306,25 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 								"日志")
 						)
 					),
-					// 勾选反馈放在表格下方（不占表格上方的空间）。
-					runResult ? h("div", { className: "dp-run-result" }, runResult) : null,
-					savedHint ? h("div", { className: "dp-hint", role: "status" }, savedHint) : null,
+					/*
+					 * 状态类提示改走顶部浮层（3 秒自动消失）。
+					 * 错误（snap.error）仍留在页内：它是需要处理的状态，
+					 * 带着「重试」按钮，自动消失反而让人错过。
+					 *
+					 * ★ 必须判 hidden：单元页与集成页是同时挂载的，只靠 display:none 切换。
+					 *   而 Toast 走 portal 挂在 document.body 上，**不受**本组件的
+					 *   display:none 约束 —— 不判的话，在集成页刷新出来的「已刷新」
+					 *   会在切回单元测试后继续飘在单元页上面。
+					 */
+					h(Toast, {
+						text: hidden ? "" : (runResult !== "" ? runResult : savedHint),
+						testId: "unit-notice",
+						anchorRef: rootRef,
+						onClose: function () {
+							if (runResult !== "") setRunResult("");
+							else setSavedHint("");
+						}
+					}),
 					snap.error ? h("div", { className: "dp-alert" },
 						snap.error,
 						h("button", { type: "button", onClick: refresh }, "重试")
@@ -5132,10 +5638,20 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 						skipLayerChecks: categoryPrompt.kind === "function",
 						title: categoryPrompt.title
 							|| (categoryPrompt.mode === "rename" ? "重命名层级" : "新建层级"),
+						/*
+						 * 新建层级不再配说明文字（用户 2026-11-29 要求去掉）。
+						 * 原来那句「层级用来把用例按业务模块分组，不影响按被测函数那一套」
+						 * 是解释性旁白 —— 弹窗只有「层级名称」一个字段，点这个按钮的人
+						 * 已经知道要干什么，多一行反而要读。
+						 * 重命名仍保留「当前：原名」：那是**这次操作的对象**，不是说明。
+						 */
 						subtitle: categoryPrompt.mode === "rename"
 							? "当前：" + categoryPrompt.from
-							: "层级用来把用例按业务模块分组，不影响「按被测函数」那一套。",
+							: null,
 						initialValue: categoryPrompt.mode === "rename" ? categoryPrompt.from : "",
+						// 就地查重：已存在的层级名（重命名时原名字会被忽略）。
+						taken: categoryPrompt.kind === "function" ? null : (snap.categories || []),
+						ignoreName: categoryPrompt.mode === "rename" ? categoryPrompt.from : "",
 						onSubmit: submitLayerName,
 						onClose: function () { setCategoryPrompt(null); }
 					})
@@ -5418,6 +5934,8 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 			var savedHintState = useState("");
 			var savedHint = savedHintState[0];
 			var setSavedHint = savedHintState[1];
+			// 详情根节点：Toast 按它的实测矩形居中（详情挂在右侧栏，位置与主面板不同）。
+			var rootRef = useRef(null);
 
 			var editingState = useState(false);
 			var editing = editingState[0];
@@ -5585,7 +6103,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 				);
 			}
 
-			return h("div", { className: "dp-detail" },
+			return h("div", { className: "dp-detail", ref: rootRef },
 				h(DetailView, {
 					record: record,
 					onEdit: function () { setEditing(true); setError(""); },
@@ -5602,7 +6120,13 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 					onCancel: function () { if (!busy) { setEditing(false); setError(""); } }
 				}) : null,
 				!editing && error ? h("div", { className: "dp-alert", style: { marginTop: "12px" } }, error) : null,
-				!editing && savedHint ? h("div", { className: "dp-hint", role: "status" }, savedHint) : null,
+				// 保存成功是状态类提示，与列表页一致走顶部浮层（3 秒自动消失）。
+				h(Toast, {
+					text: !editing ? savedHint : "",
+					testId: "detail-notice",
+					anchorRef: rootRef,
+					onClose: function () { setSavedHint(""); }
+				}),
 				confirm ? h(ConfirmDialog, {
 					title: "删除这条用例？",
 					message: "删除后无法恢复，列表和右侧详情都会同步移除。",
@@ -6415,6 +6939,8 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 			// 两个下拉的触发按钮：菜单用 fixed 定位，需要按钮的矩形。
 			var switchBtnRef = useRef(null);
 			var versionBtnRef = useRef(null);
+			// 面板根节点：Toast 要按它的实测矩形居中（见 Toast 的注释）。
+			var rootRef = useRef(null);
 
 			/*
 			 * 点空白处 / 按 Esc 关闭所有下拉。
@@ -7368,10 +7894,20 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 					// 传 caseId：一键执行的目录里有多份报告，要挑这条用例那一份（只含 4.1.1 那张表）。
 					var doc = docxFor(detail, caseId);
 					if (!doc) {
-						setNotice("这次执行还没有生成 Word 报告（runId " + runId + "）。跑完执行后让模型生成报告，或点「一键执行」出总体报告。");
+						/*
+						 * ★ 这里必须说"没有这条用例的单条报告"，而不是笼统地说"没有 Word 报告"。
+						 *   目录里很可能有整项目那份，用户会以为自己刚才点的就是它。
+						 */
+						var other = docxFor(detail, "");
+						setNotice(caseId
+							? ("这次执行里没有 " + caseId + " 的单条报告（runId " + runId + "）。"
+								+ (other ? "目录里只有 " + reportFileName(other.path) + "。" : "让模型重跑一次生成步骤，或先出一份总体报告。"))
+							: ("这次执行还没有生成 Word 报告（runId " + runId + "）。跑完执行后让模型生成报告，或点「一键执行」出总体报告。"));
 						return;
 					}
-					openReportFile(doc.path, sessionId, function () { setNotice("已打开报告。"); });
+					openReportFile(doc.path, sessionId, function () {
+						setNotice("已打开 " + reportFileName(doc.path));
+					});
 				}).catch(function (failure) {
 					setNotice("读取报告失败：" + (failure && failure.message ? failure.message : String(failure)));
 				});
@@ -7478,9 +8014,21 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 						var text;
 						if (data && data.merged === true) {
 							text = "已合并 " + (data.count || list.length) + " 份报告为一份，存到 " + (data.dir || dir);
+							if (exported.length > 0 && exported[0].name) text = "已合并 " + (data.count || list.length) + " 份报告为 " + exported[0].name + "，存到 " + (data.dir || dir);
 						} else {
 							var wanted = typeof totalWanted === "number" ? totalWanted : list.length;
-							text = "已导出 " + exported.length + " 份到 " + (data.dir || dir);
+							/*
+							 * 文案里带上**实际导出的报告文件名**。
+							 *
+							 * 用户 2026-11-28 反馈：单条导出的那份报告，磁盘上的名字是按 caseId
+							 * 起的（集成测试报告-V0_0_1-IT-002-全步骤-V0.0.1.docx），
+							 * 但提示只说「已导出 1 份到 <目录>」，要自己进目录里认。
+							 * 导出接口返回的 name 就是真名（同名时已由宿主加过 (1) 后缀），
+							 * 直接用它才和磁盘一致。
+							 */
+							text = (exported.length === 1 && exported[0] && exported[0].name)
+								? "已导出 " + exported[0].name + " 到 " + (data.dir || dir)
+								: "已导出 " + exported.length + " 份到 " + (data.dir || dir);
 							if (wanted > exported.length) text += "（共选 " + wanted + " 份，" + (wanted - exported.length) + " 份没有可用报告，已跳过）";
 						}
 						if (data && typeof data.warning === "string" && data.warning !== "") text += "；" + data.warning;
@@ -7562,9 +8110,15 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 				fetchReportOf(sessionId, runId).then(function (detail) {
 					var doc = docxFor(detail, caseId);
 					if (!doc || !doc.path) {
-						setNotice("这次执行还没有生成 Word 报告，无法导出（runId " + runId + "）。");
+						// 与查看同口径：找不到这条用例的单条报告就说清楚，不要拿整项目那份顶替。
+						var other = docxFor(detail, "");
+						setNotice(caseId
+							? ("这次执行里没有 " + caseId + " 的单条报告，无法导出（runId " + runId + "）。"
+								+ (other ? "目录里只有 " + reportFileName(other.path) + "。" : ""))
+							: ("这次执行还没有生成 Word 报告，无法导出（runId " + runId + "）。"));
 						return;
 					}
+					setNotice("正在导出 " + reportFileName(doc.path) + "…");
 					exportReportsTo([doc.path], 1);
 				}).catch(function (failure) {
 					setNotice("导出失败：" + (failure && failure.message ? failure.message : String(failure)));
@@ -8944,7 +9498,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 																			h("th", null, "测试用例名称"),
 																			h("th", { style: { width: "86px" } }, "测试类型"),
 																			h("th", { style: { width: "72px" } }, "执行结果"),
-																			h("th", { style: { width: "96px" } }, "测试时间"),
+																			h("th", { style: { width: "150px" } }, "测试时间"),
 																			h("th", { style: { width: "86px" } }, "操作")
 																		)
 																	),
@@ -8982,7 +9536,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 																				h("td", { className: "it-left" }, record.title || "—"),
 																				h("td", null, itTypePill(record.type)),
 																				h("td", null, h("span", { className: "it-pill", "data-tone": runMeta.tone }, runMeta.label)),
-																				h("td", null, itTime(run.at)),
+																				h("td", { className: "it-time-cell" }, itDateTime(run.at)),
 																				h("td", null,
 																					h("div", { className: "it-ops" },
 																						h(IconButton, { name: "doc", label: "查看报告", "data-it": "report-sub-" + run.runId, onClick: function () { viewRunReport(run, record.caseId); } }),
@@ -9244,7 +9798,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 														h("th", null, "用例名称"),
 														h("th", { style: { width: "86px" } }, "测试类型"),
 														h("th", { style: { width: "72px" } }, "执行结果"),
-														h("th", { style: { width: "96px" } }, "测试时间"),
+														h("th", { style: { width: "150px" } }, "测试时间"),
 														h("th", { style: { width: "78px" } }, "操作")
 													)
 												),
@@ -9287,7 +9841,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 														),
 														h("td", null, itTypePill(record.type)),
 														h("td", null, h("span", { className: "it-pill", "data-tone": meta.tone }, meta.label)),
-														h("td", null, itDate(shownRun ? shownRun.at : record.lastRunAt)),
+														h("td", { className: "it-time-cell" }, itDateTime(shownRun ? shownRun.at : record.lastRunAt)),
 														h("td", null,
 															h("div", { className: "it-ops" },
 																h(IconButton, { name: "eye", label: "查看报告 " + (record.title || ""), "data-it": "report-" + record.id, onClick: function () { viewLatestReportOfCase(record); } }),
@@ -9373,6 +9927,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 
 			return h("div", {
 				className: cn("it-root dp-root", props.narrow === true ? "is-narrow" : "", props.dock === true ? "dp-docked" : "", tab === "reports" ? "is-report-tab" : ""),
+				ref: rootRef,
 				// 非激活时只是隐藏，不卸载：切回单元测试再回来，子页和筛选都还在。
 				style: active ? null : { display: "none" },
 				"data-it": "integration-root"
@@ -9444,7 +9999,12 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 							eventStyle: true,
 							"data-it": "search",
 							label: "搜索集成测试用例",
-							placeholder: "搜索标识、名称、说明或场景"
+							/*
+							 * 占位文案（用户 2026-11-29 要求）。
+							 * 依次改过：「标识、名称、说明或场景」→「标识、名称、描述等」
+							 * → 加「用例」前缀 → 去掉末尾「等」（与列头用词完全对齐，不留模糊尾巴）。
+							 */
+							placeholder: "搜索用例标识、用例名称、用例描述"
 						}),
 						/*
 						 * ★ 2026-11-25：把「全部类型」筛选挪到子页切换**左边**（用户要求）。
@@ -9662,27 +10222,27 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 								: null
 						)
 					),
-					notice !== ""
-						? h("div", { className: "it-notice", "data-it": "notice" },
-							h("span", { className: "it-notice-text" }, notice),
-							/*
-							 * 关闭按钮：提示条只是旁白，看过了就该能收起。
-							 * 没有它时，一句「已刷新…」会一直挂在那儿直到下一次操作覆盖，
-							 * 用户会以为界面卡住了。
-							 */
-							h("button", {
-								type: "button",
-								className: "it-notice-close",
-								"data-it": "notice-close",
-								title: "关闭提示",
-								"aria-label": "关闭提示",
-								onClick: function () { setNotice(""); }
-							}, h(Icon, { name: "close", size: 13 }))
-						)
-						: null,
 					// 表格始终在：详情/编辑、总体报告都是弹窗，不再顶掉内容。
 					body
 				),
+				/*
+				 * 状态提示改走顶部浮层（3 秒自动消失）。
+				 *
+				 * 原来是页内 .it-notice：会把下面的表格整体往下顶，点一次「已刷新」
+				 * 表格就跳一下；窄容器里还容易被工具栏挤没。
+				 */
+				h(Toast, {
+					/*
+					 * 同上：集成页被隐藏在 display:none 下，而浮层是独立 DOM 节点、
+					 * 不受它约束，所以要按 active 判空，避免切页后提示还挂着。
+					 * 判的是 props.active 而非常量 active —— 单独渲染本组件（测试、
+					 * 其他宿主）时不会传 active，那时它就是唯一可见的视图，提示照常显示。
+					 */
+					text: props.active === false ? "" : notice,
+					testId: "notice",
+					anchorRef: rootRef,
+					onClose: function () { setNotice(""); }
+				}),
 				// 用例详情 / 新增 / 编辑：弹窗。
 				detail !== null
 					? (detail.kind === "steps"
@@ -9726,6 +10286,8 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 						// 右键重命名与新建共用同一个弹窗，靠 mode 区分文案与提交去向。
 						mode: featurePrompt.mode === "rename" ? "rename" : "create",
 						initialValue: featurePrompt.initialValue || "",
+						// 就地查重：当前版本已有的功能项名（重命名时原名字会被忽略）。
+						taken: featureNames,
 						onSubmit: featurePrompt.mode === "rename"
 							? function (name) { renameFeature(featurePrompt.from, name); }
 							: createFeature,
@@ -10331,8 +10893,12 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 		 *   case    → 放在 cases/ 子目录，文件名含 caseId，只含 4.1.1 那张表
 		 *
 		 * 面板的「查看报告」要打开的永远是**这条用例的单条报告**（用户明确要求：
-		 * 单条报告只看那一张表）。所以这里优先按 caseId 匹配文件名，
-		 * 匹配不到再退到 kind === 'case' 的任意一份，最后才退到 overall。
+		 * 单条报告只看那一张表）。
+		 *
+		 * ★ 指定了 caseId 却找不到对应单条报告时，返回 null，**绝不退到整项目那份**。
+		 *   退回整项目会让人以为"单条报告就是整项目"，而报告内容完全不是一回事
+		 *   （整项目按配置项测试模板整体排版，单条只有 4.1.1 那张表）。
+		 *   调用方拿到 null 会明确报"这次执行里没有这条用例的单条报告"。
 		 *
 		 * @param detail  /data-panel/run/report 的返回
 		 * @param caseId  想要哪条用例的报告（空串表示不挑，取第一份）
@@ -10345,19 +10911,44 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 			if (files.length === 0) return null;
 			var wanted = typeof caseId === "string" ? caseId.trim() : "";
 
-			// ① 文件名里带 caseId 的那份（最准）
 			if (wanted !== "") {
-				var exact = files.filter(function (file) { return file.name.indexOf(wanted) !== -1; });
-				if (exact.length > 0) return exact[0];
+				/*
+				 * ① 先按**文件名里的 caseId 段**找。这是最准的一条：
+				 *    报告名形如 `集成测试报告-V0_0_1-IT-002-全步骤-V0.0.1.docx`，
+				 *    把名字按 `-` 切开后要求有**完整一段**等于 caseId。
+				 *
+				 *    为什么不能 `indexOf(wanted)`：caseId 形如 `V0_0_1-IT-002`，
+				 *    而 `V0_0_1-IT-0020` 同样包含它，纯子串匹配会挑错一条。
+				 *
+				 *    也不要求 `kind === "case"`：单条报告正常放在 cases/ 子目录
+				 *    （kind 由宿主按目录判定），但历史目录里有把它平铺在根下的，
+				 *    那种 kind 会被判成 overall。文件名比 kind 更可信。
+				 */
+				var byName = files.filter(function (file) {
+					return String(file.name).indexOf(wanted + "-") !== -1
+						|| String(file.name).split("-").indexOf(wanted) !== -1;
+				});
+				if (byName.length > 0) return byName[0];
+				/*
+				 * ② 文件名里都没有 caseId（旧命名 / 手工改名），退到 kind === "case" 的单条报告。
+				 *    绝不退到整项目那份 —— 那会让人以为"单条报告就是整项目"。
+				 */
+				var singles = files.filter(function (file) { return file.kind === "case"; });
+				if (singles.length > 0) return singles[0];
+				return null;
 			}
-			// ② 子目录里的单条报告（有多份时取第一份，但**绝不退到 overall**）
-			var singles = files.filter(function (file) { return file.kind === "case"; });
-			if (singles.length > 0) return singles[0];
-			// ③ 总体报告（only overall 的场景）
+			// 没指定用例：优先单条，其次总体，最后任意一份。
+			var anySingle = files.filter(function (file) { return file.kind === "case"; });
+			if (anySingle.length > 0) return anySingle[0];
 			var overall = files.filter(function (file) { return file.kind === "overall"; });
 			if (overall.length > 0) return overall[0];
-			// ④ 兜底：第一份
 			return files[0];
+		}
+
+		/** 报告文件名（不含目录）：用于提示语，让人一眼对上是哪一份。 */
+		function reportFileName(path) {
+			if (typeof path !== "string" || path === "") return "";
+			return path.split(/[\\/]/).pop() || "";
 		}
 
 		/** 优先把报告开在右侧栏（PDF / docx 都交给 DSH 的文档预览）。 */
@@ -10981,6 +11572,11 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 			openReportDocx: openReportDocx,
 			itFilterRecords: itFilterRecords,
 			itScenarioRows: itScenarioRows,
+			itDateTime: itDateTime,
+			reportFileName: reportFileName,
+			Toast: Toast,
+			/** 浮层的真实实现（DOM 单例）：测试要验证「全局只有一个浮层」。 */
+			showToast: showToast,
 			fmtDuration: fmtDuration,
 			runWasInterrupted: runWasInterrupted,
 			runWasInterruptedIn: runWasInterruptedIn,

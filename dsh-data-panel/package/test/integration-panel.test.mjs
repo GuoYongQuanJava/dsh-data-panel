@@ -90,6 +90,18 @@ function nodes(tree) {
   return [tree, ...nodes(tree.children), ...extra]
 }
 const find = (tree, key) => nodes(tree).find(n => n.props['data-it'] === key)
+/*
+ * 顶部浮层提示（Toast）的文案。
+ *
+ * 为什么不能按 data-it="notice" 找：data-it 是在 Toast **内部**的 DOM 节点上，
+ * 而这个 harness 只渲染顶层组件、不递归展开自定义组件，
+ * 所以外层只能看到 `{ type: Toast, props: { text, testId } }` 这一层。
+ * 直接读它的 text prop 才是这段测试真正要断言的东西。
+ */
+const toastText = tree => {
+  const node = nodes(tree).find(n => n.type && n.type.name === 'Toast')
+  return node ? node.props.text : undefined
+}
 const rowIds = tree => nodes(tree).filter(n => n.props['data-case-row']).map(n => n.props['data-case-row'])
 
 // 报告页的分组默认折叠，测试里需要它们展开时统一展开一遍。
@@ -343,7 +355,7 @@ test('步骤表：序号格箭头展开执行结果子表，操作列是查看�
   assert.equal(h.requests.length, 0)
 })
 
-test('用例页有「生成测试步骤」，步骤页有「一键执行」，都只给演示提示', () => {
+test('用例页有「生成测试步骤」，步骤页有「一键执行」，两个入口不会串到对方的页', () => {
   const h = harness(), render = () => h.render(h.api.IntegrationPanel, { sessionId: 'a', initialSeed: h.TEST_SEED })
   // 默认页现在是测试报告，这些断言针对用例页，先显式切过去
   find(render(), 'tab-cases').props.onClick()
@@ -364,10 +376,14 @@ test('用例页有「生成测试步骤」，步骤页有「一键执行」，�
   assert.equal(run.children.join(''), '一键执行')
   assert.equal(find(stepsTree, 'generate-steps'), undefined, '步骤页不应出现「生成测试步骤」')
 
-  // 只加了按钮，没接逻辑：点下去给演示提示，且不发请求
+  /*
+   * 两个按钮现在都接了真实逻辑（runAllIntegrationPrompt / 生成步骤话术），
+   * 所以这里不再断言「给演示提示」—— 只确认点下去有可感知的反馈。
+   * 没有测试用例时应当明确说清楚，而不是静默什么都不做。
+   */
   run.props.onClick()
-  assert.ok(find(render(), 'notice'), '点执行应给出未接入提示')
-  assert.equal(h.requests.length, 0)
+  const text = toastText(render())
+  assert.ok(typeof text === 'string' && text !== '', '点执行要有反馈（顶部浮层）')
 })
 
 test('步骤表有「执行结果」列，取该用例最新一次执行的结果', () => {
@@ -561,36 +577,466 @@ test('刷新会收起所有下拉菜单', () => {
    * 曾经是「刷新后什么都不提示」，用户因此反馈「点刷新没反应」——
    * 数据没变化时界面本来就不变，没有一句话就分不清是刷新了还是点了没生效。
    */
-  const noticeNode = find(tree, 'notice')
-  assert.ok(noticeNode, '刷新后要有反馈提示')
-  /*
-   * 提示条结构改成了「文字 span + 关闭按钮」，所以要把整个节点里所有文本
-   * 片段摊平再匹配，不能只看直接 children。
-   */
-  const textOf = node => {
-    if (node === null || node === undefined) return ''
-    if (typeof node === 'string') return node
-    if (Array.isArray(node)) return node.map(textOf).join('')
-    return textOf(node.children)
-  }
-  assert.match(textOf(noticeNode), /正在刷新/, '点下去要立刻有反馈')
+  const noticeText = toastText(tree)
+  assert.ok(noticeText !== undefined, '刷新后要有反馈提示')
+  assert.match(noticeText, /正在刷新/, '点下去要立刻有反馈')
 })
 
-test('提示条可以手动关闭（X 按钮）', () => {
-  /*
-   * 提示条是旁白，看过了就该能收起。
-   * 没有关闭按钮时，一句「已刷新…」会一直挂着，用户会以为界面卡住。
-   */
+test('提示条可以手动关闭（X 按钮），并会在 3 秒后自动消失', () => {
   const h = harness(), render = () => h.render(h.api.IntegrationPanel, { sessionId: 'a', initialSeed: h.TEST_SEED })
   find(render(), 'refresh').props.onClick()
   let tree = render()
-  assert.ok(find(tree, 'notice'), '刷新后应出现提示条')
+  assert.ok(toastText(tree), '刷新后应出现提示')
 
-  const closeBtn = find(tree, 'notice-close')
-  assert.ok(closeBtn, '提示条要有关闭按钮')
-  closeBtn.props.onClick()
+  // 关闭按钮在 Toast 内部，这里直接调它的 onClose 等价路径：
+  // 外层拿到的是 Toast 元素的 props，onClose 就是清空 notice 的回调。
+  const toast = nodes(tree).find(n => n.type && n.type.name === 'Toast')
+  assert.equal(typeof toast.props.onClose, 'function', '提示要能关掉')
+  toast.props.onClose()
   tree = render()
-  assert.equal(find(tree, 'notice'), undefined, '点关闭后提示条应消失')
+  assert.equal(toastText(tree), '', '点关闭后提示应消失')
+})
+
+/*
+ * CSS 回归：Toast 是 position:fixed 的浮层，绝不能被撑成整屏。
+ *
+ * 2026-11-28 的实际 bug：`.dp-toast` 曾被加进
+ * 「.dp-root, .dp-detail, .dp-mask」那条**布局**规则的列表里，
+ * 于是它继承了 height:100% / overflow:auto / background ——
+ * 浮层变成一个铺满整个视口的白块，把右侧面板整个盖住，用户看到的
+ * 「已刷新」飘在表格中间而不是顶部。
+ *
+ * 变量可以共享（toast 挂在 document.body 下，取不到 .dp-root 的 --dp-*），
+ * 布局属性一律不能共享。这条测试直接查 CSS 文本，防止有人再把类名加回去。
+ */
+test('Toast 的 CSS 只共享变量，不继承面板容器的布局属性', () => {
+  const src = readFileSync(process.env.DSH_PANEL_CLIENT_PATH || new URL('../lib/client.js', import.meta.url), 'utf8')
+  const cssMarker = 'var CSS = `'
+  const start = src.indexOf(cssMarker)
+  // 从反引号**之后**开始取，否则区间里会带上开头那个反引号。
+  const css = src.slice(start + cssMarker.length, src.indexOf('`;', start))
+
+  // 变量规则必须包含 .dp-toast（否则 --dp-* 全部失效，浮层没有配色）
+  const varSelector = '.dp-root, .dp-detail, .dp-mask, .dp-toast {'
+  const varStart = css.indexOf(varSelector)
+  assert.ok(varStart > 0, '变量规则应包含 .dp-toast：' + varSelector)
+  const varRule = css.slice(varStart, css.indexOf('\n}', varStart))
+  assert.ok(varRule.includes('--dp-brand'), '变量规则要有 --dp-brand')
+  assert.equal(/height:\s*100%/.test(varRule), false, '变量规则里不能有 height:100%（会被浮层继承）')
+  assert.equal(/overflow:/.test(varRule), false, '变量规则里不能有 overflow')
+
+  /*
+   * 外壳层：铺满视口但**不吃事件**，且提示条在它里面用 absolute 定位。
+   * 这两点缺一个，面板顶部的页签/统计块/工具栏按钮就会被浮层挡住点不动。
+   */
+  const layerStart = css.indexOf('.dp-toast-layer {')
+  assert.ok(layerStart > 0, '要有 .dp-toast-layer 定位层')
+  const layerRule = css.slice(layerStart, css.indexOf('\n}', layerStart))
+  assert.ok(/position:\s*fixed/.test(layerRule), '外壳要 fixed 铺满视口')
+  assert.ok(/pointer-events:\s*none/.test(layerRule), '外壳必须不吃鼠标事件（否则挡住面板按钮）')
+
+  // 浮层自身：内容宽度，且绝不能是全屏尺寸
+  const toastStart = css.indexOf('\n.dp-toast {')
+  assert.ok(toastStart > 0, '要有 .dp-toast 规则')
+  const toastRule = css.slice(toastStart, css.indexOf('\n}', toastStart))
+  assert.ok(toastRule.includes('position: absolute'), '浮层在外壳内用 absolute 定位')
+  assert.ok(toastRule.includes('width: max-content'), '浮层宽度应贴合内容')
+  assert.equal(/height:\s*100%/.test(toastRule), false, '浮层不能有 height:100%（会铺满整屏）')
+  assert.ok(/pointer-events:\s*auto/.test(toastRule), '浮层要把事件收回来（关闭按钮要能点）')
+
+  /*
+   * 锚定态：**必须保留** translateX(-50%)。
+   *
+   * JS 传给 left 的是中心点坐标（rect.left + rect.width/2），
+   * 去掉 -50% 就会把它当成左边缘，提示条整体右偏半个自宽。
+   * 2026-11-29 这里曾写死 transform: none，用户对比两帧截图发现位置跳动。
+   */
+  const anchorStart = css.indexOf('.dp-toast.is-anchored {')
+  assert.ok(anchorStart > 0, '要有锚定态样式')
+  // 只取花括号内的规则体，注释里提到 transform:none 不算（那是历史说明）。
+  const anchorRule = css.slice(anchorStart, css.indexOf('}', anchorStart))
+  assert.equal(/transform:\s*none/.test(anchorRule), false,
+    '锚定态不能写 transform:none —— left 是中心点，去掉 -50% 会右偏半个自宽')
+
+  // 基础样式的 translateX(-50%) 是唯一的水平定位来源。
+  const baseStart = css.indexOf('\n.dp-toast {')
+  assert.ok(baseStart > 0, '要有 .dp-toast 基础规则')
+  const baseRule = css.slice(baseStart, css.indexOf('}', baseStart))
+  assert.ok(/translateX\(-50%\)/.test(baseRule), '基础样式要用 translateX(-50%) 居中')
+
+  /*
+   * 入场动画不能碰 X 分量：动画里的 transform 会覆盖基础样式，
+   * 导致「刚出现」和「稳定后」两帧位置不同。
+   * 只取 keyframes 的两帧体，注释里提到 translate 不算。
+   */
+  const keyframesStart = css.indexOf('@keyframes dp-toast-in')
+  assert.ok(keyframesStart > 0, '要有入场动画')
+  const keyframesEnd = css.indexOf('}', css.indexOf('to {', keyframesStart)) + 1
+  const keyframes = css.slice(keyframesStart, keyframesEnd)
+  assert.equal(/transform:[^;]*translate\(/.test(keyframes), false,
+    '入场动画不能用 translate() 改 X 分量（会覆盖 -50% 造成位移）：' + keyframes)
+
+  /*
+   * CSS 是模板字符串，注释里出现反引号会提前闭合整个字符串 ——
+   * 2026-11-29 踩了两次，两次都是「改注释顺手用了反引号」导致整份 client.js
+   * 解析失败、全部测试崩。这里直接断言 CSS 区间内没有反引号。
+   */
+  const tick = String.fromCharCode(96)
+  assert.equal(css.indexOf(tick) === -1, true,
+    'CSS 模板字符串里不能出现反引号（注释也不行），否则会提前闭合')
+})
+
+/**
+ * 极简 DOM：只实现 Toast 真正用到的那几个 API。
+ *
+ * 为什么要自己搭而不复用上层 harness：Toast 现在直接操作 DOM
+ * （document.createElement / appendChild / 属性 / 样式），不是 React 树，
+ * 用假 React 树测不到它的关键行为 —— 尤其是「DOM 里只能有一个浮层」。
+ */
+function miniDom() {
+  let idSeed = 0;
+  function makeEl(tag) {
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      nodeType: 1,
+      childNodes: [],
+      parentNode: null,
+      style: {},
+      className: '',
+      textContent: '',
+      innerHTML: '',
+      _attrs: {},
+      _listeners: {},
+      setAttribute(k, v) { this._attrs[k] = String(v) },
+      getAttribute(k) { return k in this._attrs ? this._attrs[k] : null },
+      removeAttribute(k) { delete this._attrs[k] },
+      appendChild(child) {
+        child.parentNode = this
+        this.childNodes.push(child)
+        return child
+      },
+      removeChild(child) {
+        const at = this.childNodes.indexOf(child)
+        if (at !== -1) this.childNodes.splice(at, 1)
+        child.parentNode = null
+        return child
+      },
+      addEventListener(type, fn) {
+        (this._listeners[type] || (this._listeners[type] = [])).push(fn)
+      },
+      /** 触发事件（测试里模拟点击）。 */
+      dispatch(type) {
+        (this._listeners[type] || []).forEach(fn => fn({ type }))
+      },
+      set id(v) { this._id = v; },
+      get id() { return this._id },
+      // 产品代码用 parentElement 向上找 tab 栏，这里要和真实 DOM 一致。
+      get parentElement() { return this.parentNode },
+      /** 元素自身的 querySelectorAll（findSidebarTabBar 用它数按钮）。 */
+      querySelectorAll(selector) {
+        return walkAll(this).filter(el => el !== this && matches(el, selector))
+      },
+      getBoundingClientRect() {
+        return this._rect || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }
+      },
+    }
+    el._uid = ++idSeed
+    return el
+  }
+  const body = makeEl('body')
+
+  /** 深度遍历所有元素（含 body 自身）。 */
+  function walkAll(node, out = []) {
+    if (!node || typeof node !== 'object') return out
+    out.push(node)
+    ;(node.childNodes || []).forEach(child => walkAll(child, out))
+    return out
+  }
+  /** 极简选择器：只支持 ".class"、tagName 与逗号分组（产品代码用到的那几种）。 */
+  function matches(el, selector) {
+    const parts = selector.split(',').map(s => s.trim()).filter(Boolean)
+    return parts.some(part => {
+      if (part.startsWith('.')) return String(el.className || '').split(/\s+/).includes(part.slice(1))
+      return String(el.tagName || '').toLowerCase() === part.toLowerCase()
+    })
+  }
+  const doc = {
+    body,
+    createElement: tag => makeEl(tag),
+    /**
+     * 支持 ".class" / "tag" / "tag, tag" 三种写法。
+     * 产品代码用它找 .dp-toast-layer（单例判定）和右半边的 tab 栏候选。
+     */
+    querySelectorAll(selector) {
+      return walkAll(body).filter(el => el !== body && matches(el, selector))
+    },
+  }
+  return { doc, body, makeEl }
+}
+
+/**
+ * 用 miniDom 加载客户端，并提供一个「跑 effect」的渲染器。
+ *
+ * effect 按 deps 去重：React 只在 deps 变化时重跑 effect，
+ * 而 effect 里 setState 触发的重渲染**不会**重跑它。
+ */
+function toastHarness(opts = {}) {
+  let descriptor
+  // 允许外部传入同一个 document：用来模拟「两个模块实例共享一个 DOM」（热更新）。
+  const dom = opts.dom || miniDom()
+  const stateSlots = []
+  const depsOf = []
+  let slotIndex = 0
+  let effectIndex = 0
+  let dirty = false
+  const effects = []
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useState(initial) {
+      const slot = slotIndex++
+      if (!(slot in stateSlots)) stateSlots[slot] = typeof initial === 'function' ? initial() : initial
+      return [stateSlots[slot], next => {
+        const value = typeof next === 'function' ? next(stateSlots[slot]) : next
+        if (!Object.is(value, stateSlots[slot])) { stateSlots[slot] = value; dirty = true }
+      }]
+    },
+    useRef: current => ({ current }), useMemo: fn => fn(),
+    useEffect(fn, deps) { effects.push({ fn, deps }) },
+  }
+  vm.runInNewContext(readFileSync(process.env.DSH_PANEL_CLIENT_PATH || new URL('../lib/client.js', import.meta.url), 'utf8'), {
+    window: {
+      __ModuleLoader__: { load: value => { descriptor = value } },
+      addEventListener() {},
+      removeEventListener() {},
+      // findSidebarTabBar 用它判断「视口右半边」，给一个足够宽的视口。
+      innerWidth: 1920,
+    },
+    document: dom.doc,
+    URLSearchParams,
+    console,
+    setTimeout,
+    clearTimeout,
+    AbortController,
+  })
+  const api = descriptor.factory(name => name === 'react' ? React : {}).__test
+  return {
+    api,
+    dom,
+    /** 浮层节点列表（正常应为 0 或 1，永远不该是 2）。 */
+    layers: () => dom.doc.querySelectorAll('.dp-toast-layer'),
+    render(Component, props = {}) {
+      stateSlots.length = 0
+      /*
+       * depsOf 跨 render 保留：这样多次 render 同一组件（模拟"面板因无关状态
+       * 变化而重渲染"）时，deps 没变的 effect 不会重跑 —— 与 React 行为一致。
+       * 只有重置 stateSlots 才能让不同组件各自从干净状态开始。
+       */
+      const cleanups = []
+      let tree = null
+      for (let round = 0; round < 5; round++) {
+        slotIndex = 0
+        effectIndex = 0
+        dirty = false
+        effects.length = 0
+        tree = Component(props)
+        for (const { fn, deps } of effects) {
+          const at = effectIndex++
+          if (sameDeps(depsOf[at], deps)) continue
+          depsOf[at] = deps
+          const cleanup = fn()
+          if (typeof cleanup === 'function') cleanups.push(cleanup)
+        }
+        if (!dirty) break
+      }
+      return { tree, cleanups }
+    },
+  }
+}
+
+/** deps 逐项比较。 */
+function sameDeps(a, b) {
+  if (!a || !b) return false
+  if (!Array.isArray(a) || !Array.isArray(b)) return false
+  if (a.length !== b.length) return false
+  return a.every((v, i) => Object.is(v, b[i]))
+}
+
+test('Toast 到时间自动触发 onClose（3 秒自动消失），空文案不渲染', async () => {
+  const h = toastHarness()
+  const closed = []
+  h.render(h.api.Toast, { text: '已刷新', duration: 20, onClose: () => closed.push('x') })
+  const layers = h.layers()
+  assert.equal(layers.length, 1, '有文案时应显示一个浮层')
+  const box = layers[0].childNodes[0]
+  assert.match(String(box.className), /dp-toast/)
+
+  await new Promise(resolve => setTimeout(resolve, 60))
+  assert.deepEqual(closed, ['x'], '到时间应回调 onClose')
+  assert.equal(h.layers().length, 0, '到时间后浮层应从 DOM 移除')
+
+  // 空文案不创建节点
+  h.render(h.api.Toast, { text: '', onClose() {} })
+  assert.equal(h.layers().length, 0, '空文案不应残留节点')
+})
+
+/*
+ * 显示位置：优先贴进面板上方那条 tab 栏空白（用户指定的红框位置），
+ * 找不到 tab 栏才退回面板顶部居中。
+ *
+ * 靠几何关系而不是类名：better-sidebar 用 CSS Modules，类名是哈希的。
+ * 判据是「自身顶端」比父容器顶端低出 20~60px —— 那段就是 tab 栏。
+ */
+test('Toast 贴在面板上方的 tab 栏空白处，找不到 tab 栏才退回面板顶部', () => {
+  const h = toastHarness()
+  // 容器 (860,40) 宽 500；面板正文从 (860,74) 起 → 上方 34px 就是 tab 栏
+  const wrapRect = { left: 860, right: 1360, width: 500, height: 900, top: 40, bottom: 940 }
+  const panelRect = { left: 860, right: 1360, width: 500, height: 866, top: 74, bottom: 940 }
+  const wrap = h.dom.makeEl('div')
+  wrap._rect = wrapRect
+  const panelEl = h.dom.makeEl('div')
+  panelEl._rect = panelRect
+  wrap.appendChild(panelEl)
+
+  h.render(h.api.Toast, { text: '已刷新', anchorRef: { current: panelEl }, onClose() {} })
+  let box = h.layers()[0].childNodes[0]
+  assert.match(String(box.className), /is-anchored/, '找到 tab 栏时用锚定态')
+  assert.equal(box.style.left, '1110px', '横向给的是中心点坐标：' + JSON.stringify(box.style))
+  assert.equal(box.style.top, '42px', '纵向落在 tab 栏内：' + JSON.stringify(box.style))
+
+  /*
+   * ★ 关键断言：left 是中心点，所以 CSS 必须用 translateX(-50%) 把自身宽度
+   * 的一半往左挪，否则视觉中心会偏右半个自宽（2026-11-29 的位置跳动）。
+   * 这里验证「机制在」：锚定态不带 inline transform 覆盖，且 CSS 里有 -50%。
+   */
+  assert.equal(box.style.transform, undefined, '不要把 transform 写进 inline style（会盖掉 CSS 的 -50%）')
+
+  // 面板没有父容器 → 退回面板顶部 + 12
+  h.render(h.api.Toast, { text: '', onClose() {} })
+  const lone = h.dom.makeEl('div')
+  lone._rect = panelRect
+  h.render(h.api.Toast, { text: '已刷新', anchorRef: { current: lone }, onClose() {} })
+  box = h.layers()[0].childNodes[0]
+  assert.equal(box.style.top, '86px', '没有 tab 栏时贴面板顶部（74 + 12）')
+
+  // 量不到 → 视口居中，不写内联坐标
+  h.render(h.api.Toast, { text: '', onClose() {} })
+  h.render(h.api.Toast, { text: '已刷新', onClose() {} })
+  box = h.layers()[0].childNodes[0]
+  assert.equal(/is-anchored/.test(String(box.className)), false, '量不到时不用锚定态')
+  assert.equal(box.style.left, '', '量不到时不写内联坐标，让 CSS 的 50% 生效')
+})
+
+/*
+ * ★ 这是本次修复的核心：DOM 里永远只允许有一个浮层。
+ *
+ * 之前是 React 组件 + createPortal，每个面板实例各渲染一个 portal：
+ * 页面上只要同时存在两棵面板树（热更新残留、宿主重复挂载同一 slot 的
+ * 隐藏视图），就会出现两个「已刷新」—— 面板本身被 display:none 藏着
+ * 看不出来，但 portal 出去的浮层不受它约束。
+ *
+ * 现在创建入口只有 showToast 一个，且每次先查 TOAST_SINGLETON。
+ * 这里直接调 showToast 并给不同 owner，精确模拟「两个面板各自显示」。
+ */
+test('多个面板同时显示提示时，DOM 里始终只有一个浮层', () => {
+  const h = toastHarness()
+  const panelA = { name: 'A' }
+  const panelB = { name: 'B' }
+  const panelC = { name: 'C' }
+
+  h.api.showToast({ text: '已刷新', testId: 'a', onClose() {}, owner: panelA })
+  assert.equal(h.layers().length, 1, '第一个面板显示后有一个浮层')
+
+  h.api.showToast({ text: '已刷新', testId: 'b', onClose() {}, owner: panelB })
+  assert.equal(h.layers().length, 1, '两个面板都显示时也只能有一个浮层')
+
+  // 后来者接管内容
+  let box = h.layers()[0].childNodes[0]
+  assert.equal(box.getAttribute('data-it'), 'b', '后显示的接管这条浮层')
+
+  // 再显示第三个，仍然只有一个，且文案被替换而不是叠加
+  h.api.showToast({ text: '正在导出…', testId: 'c', onClose() {}, owner: panelC })
+  assert.equal(h.layers().length, 1, '第三次显示也不该多出一个')
+  box = h.layers()[0].childNodes[0]
+  assert.equal(box.childNodes[0].textContent, '正在导出…', '文案被替换而不是叠加')
+})
+
+test('接管时会把原面板的提示状态清空（避免它以为还在显示）', () => {
+  const h = toastHarness()
+  const closedA = []
+  h.api.showToast({ text: '已刷新', onClose: () => closedA.push('a'), owner: { name: 'A' } })
+  assert.deepEqual(closedA, [], '刚显示时不该回调')
+  // B 面板接管 → A 的提示已被顶掉，要通知 A 清空状态
+  h.api.showToast({ text: '已导出', onClose() {}, owner: { name: 'B' } })
+  assert.deepEqual(closedA, ['a'], '被接管时原面板要收到 onClose，状态才不会卡住')
+})
+
+/*
+ * ★★ 热更新场景：模块作用域被换掉后，浮层仍然只能有一个。
+ *
+ * 这是「用户明明改了还是两个」的真正根因。
+ * DSH 的 patchReload 是 live：改完 lib/client.js 会加载一个**新模块**，
+ * 旧模块创建的 .dp-toast-layer 还挂在 DOM 上，但新模块的模块级变量是 null。
+ * 如果单例状态存在模块变量里，新模块会认为「没有浮层」再建一个 → DOM 里两个。
+ *
+ * 所以存在性必须查 DOM。这条测试用两个独立 harness（模拟两个模块实例）
+ * 但**共享同一个 document**，模拟「旧模块的节点还在，新模块又来显示」。
+ */
+test('模块作用域被换掉（热更新）后，浮层仍然只有一个', () => {
+  const dom = miniDom()
+  // 两个 harness 各自加载一份 client.js（模拟新旧两个模块实例），共享同一个 document
+  const oldModule = toastHarness({ dom })
+  const newModule = toastHarness({ dom })
+
+  oldModule.api.showToast({ text: '已刷新', owner: { name: 'old' } })
+  assert.equal(dom.doc.querySelectorAll('.dp-toast-layer').length, 1, '旧模块建了一个')
+
+  // 新模块显示提示：必须复用 DOM 里那个，而不是再建一个
+  newModule.api.showToast({ text: '已刷新', owner: { name: 'new' } })
+  assert.equal(dom.doc.querySelectorAll('.dp-toast-layer').length, 1,
+    '热更新后新模块要复用 DOM 里已有的浮层，不能再建一个')
+
+  // 文案被新模块接管
+  const layer = dom.doc.querySelectorAll('.dp-toast-layer')[0]
+  assert.equal(layer.__dpToast.textEl.textContent, '已刷新')
+  assert.equal(layer.__dpToast.owner.name, 'new', '归属应切到新模块')
+})
+
+test('浮层的关闭按钮能收掉节点，并通知当前面板清空状态', () => {
+  const h = toastHarness()
+  const closed = []
+  h.render(h.api.Toast, { text: '已刷新', testId: 'notice', onClose: () => closed.push('x') })
+  const box = h.layers()[0].childNodes[0]
+  const closeBtn = box.childNodes.find(n => String(n.className).includes('dp-toast-close'))
+  assert.ok(closeBtn, '要有关闭按钮')
+  closeBtn.dispatch('click')
+  assert.deepEqual(closed, ['x'], '点 X 要通知面板清空状态')
+  assert.equal(h.layers().length, 0, '点 X 后节点要从 DOM 移除')
+})
+
+/*
+ * 提示必须真的会自己消失。
+ *
+ * 曾经踩过的坑：Toast 的 effect 不带依赖数组，面板上任何无关的状态变化
+ * （滚动、输入、鼠标）都会重跑它，而 showToast 每次都会重置 3 秒计时器 ——
+ * 计时器被无限续命，提示永远不消失。
+ * 所以文案不变时重渲染绝不能重置计时。
+ */
+test('文案不变的重渲染不会给提示续命（3 秒后照常消失）', async () => {
+  const h = toastHarness()
+  const closed = []
+  const props = { text: '已刷新', duration: 60, onClose: () => closed.push('x') }
+  h.render(h.api.Toast, props)
+  assert.equal(h.layers().length, 1, '先显示出来')
+
+  // 模拟面板因无关状态变化而重渲染若干次（文案没变）
+  await new Promise(resolve => setTimeout(resolve, 20))
+  h.render(h.api.Toast, props)
+  h.render(h.api.Toast, props)
+
+  // 等过原本的 60ms：如果被续命，这里就还挂着
+  await new Promise(resolve => setTimeout(resolve, 80))
+  assert.deepEqual(closed, ['x'], '到点应该只回调一次（没被续命）')
+  assert.equal(h.layers().length, 0, '到点应该消失，不该因为重渲染一直挂着')
 })
 
 
@@ -888,11 +1334,40 @@ test('docxFor 按 caseId 挑单条报告，pickOverall 挑整项目报告', () =
   assert.ok(picked.path !== '/r/overall.docx' || detail.files.filter(f => f.kind === 'case').length === 0,
     '有多份单条报告时不该返回总体报告')
 
-  // ③ 只有总体报告时（老数据），兜底返回它而不是 null
-  assert.equal(h.api.docxFor({ files: [files[0]] }, 'V0_0_1-IT-009').path, '/r/overall.docx')
+  // ③ 只有总体报告时（老数据），**不拿它冒充单条报告**
+  //    这是用户 2026-11-28 反馈第 4 条：单条报告点出来却是整项目那份。
+  //    返回 null，调用方会明确报「这次执行里没有 <caseId> 的单条报告」。
+  assert.equal(h.api.docxFor({ files: [files[0]] }, 'V0_0_1-IT-009'), null,
+    '要单条报告时不能退回整项目那份')
+
+  // ③b 不指定 caseId 时才允许退到总体报告（总体报告弹窗走这条）
+  assert.equal(h.api.docxFor({ files: [files[0]] }, '').path, '/r/overall.docx')
+
+  // ③c 单条报告平铺在根下（kind 被判成 overall，历史目录形态）也要按文件名认出来
+  const flat = [
+    { name: '集成测试报告-项目-整项目-V0.0.1.docx', path: '/r/overall.docx', kind: 'overall' },
+    { name: '集成测试报告-V0_0_1-IT-009-全步骤-V0.0.1.docx', path: '/r/it9.docx', kind: 'overall' },
+  ]
+  assert.equal(h.api.docxFor({ files: flat }, 'V0_0_1-IT-009').path, '/r/it9.docx')
+
+  // ③d IT-002 不能误命中 IT-0020（纯子串匹配会挑错）
+  const prefix = [
+    { name: '集成测试报告-V0_0_1-IT-0020-全步骤-V0.0.1.docx', path: '/r/it20.docx', kind: 'case' },
+    { name: '集成测试报告-V0_0_1-IT-002-全步骤-V0.0.1.docx', path: '/r/it2.docx', kind: 'case' },
+  ]
+  assert.equal(h.api.docxFor({ files: prefix }, 'V0_0_1-IT-002').path, '/r/it2.docx')
 
   // ④ 没有任何 docx 时返回 null
   assert.equal(h.api.docxFor({ files: [files[3]] }, 'x'), null)
+})
+
+test('报告文件名取末段，用于提示语（第 4 条：界面显示的是真打开的那份）', () => {
+  const h = harness()
+  assert.equal(h.api.reportFileName('C:\\r\\cases\\集成测试报告-V0_0_1-IT-002-全步骤-V0.0.1.docx'),
+    '集成测试报告-V0_0_1-IT-002-全步骤-V0.0.1.docx')
+  assert.equal(h.api.reportFileName('/r/a/b.docx'), 'b.docx')
+  assert.equal(h.api.reportFileName(''), '')
+  assert.equal(h.api.reportFileName(null), '')
 })
 
 /*

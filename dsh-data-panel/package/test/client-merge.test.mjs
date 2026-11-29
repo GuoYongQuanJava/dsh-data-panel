@@ -108,6 +108,37 @@ test('点击执行后展开记录并等待，点击表头刷新保持展开并�
   assert.equal(finished.props.pendingRunId, '')
 })
 
+/*
+ * 点刷新必须有 3 秒浮层反馈。
+ *
+ * 曾经的问题：单元测试页的 refresh() 只重拉数据，**一个字都不提示** ——
+ * 数据没变化时界面和点之前完全一样，用户分不清「刷新了但没变」和「点了没生效」。
+ * 集成测试页早就有这句「已刷新」，两边不一致。
+ */
+test('单元测试页点刷新会给出浮层反馈（正在刷新 / 已刷新）', async () => {
+  const h = harness(record, { liveStore: true })
+  const props = { sessionId: 'session-a' }
+  // 先渲染一次，让 DataPanelView 建立自己的 state 槽位
+  nodes(h.render(props))
+  const refreshBtn = nodes(h.render(props)).find(node => node.children?.includes('刷新'))
+  assert.ok(refreshBtn, '表头要有刷新按钮')
+  refreshBtn.props.onClick()
+
+  /*
+   * 立刻检查「正在刷新…」：refresh() 同步设完 runResult 才发请求，
+   * 所以点完的当次渲染就应该能看到这条 Toast。
+   */
+  const toastRightAfter = nodes(h.render(props)).find(n => n.type === h.api.Toast)
+  assert.ok(toastRightAfter, '点刷新后要有 Toast 节点')
+  assert.match(String(toastRightAfter.props.text || ''), /刷新/, '点下去要立刻有反馈：' + toastRightAfter.props.text)
+
+  // 请求完成后变成「已刷新」
+  await new Promise(setImmediate)
+  const toastAfter = nodes(h.render(props)).find(n => n.type === h.api.Toast)
+  assert.ok(toastAfter, '刷新完成后仍有 Toast')
+  assert.match(String(toastAfter.props.text || ''), /已刷新/, '完成后要提示已刷新：' + toastAfter.props.text)
+})
+
 
 test('用例按被测函数分组：无「未关联函数」行，点函数行即筛选', () => {
   const records = [
