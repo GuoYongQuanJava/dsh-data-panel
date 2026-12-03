@@ -4675,7 +4675,7 @@ var CASE_TONE = { passed: "ok", failed: "bad", error: "bad", skipped: "idle", un
 					frame = 0;
 					var node = boardRef.current;
 					if (!node) return;
-					var h = Math.Round(node.getBoundingClientRect().height);
+					var h = Math.round(node.getBoundingClientRect().height);
 					if (h > 0) setBoardHeight(h);
 				}
 				function schedule() {
