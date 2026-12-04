@@ -1,0 +1,6 @@
+# dsh-hello-tools bundle patch: one row, one module.
+#
+# A profile that selects this bundle applies this layer and mounts the row below.
+- insert:
+    - id: hello-tools
+      name: 'dsh-hello-tools'

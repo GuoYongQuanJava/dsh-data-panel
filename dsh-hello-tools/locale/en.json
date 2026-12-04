@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hello tools",
+    "description": "A tiny tool that greets a name; use it to verify a Git install mounted correctly."
+  }
+}
