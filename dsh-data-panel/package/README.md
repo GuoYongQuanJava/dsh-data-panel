@@ -254,15 +254,35 @@ C/C++ 的例子（接 lcov/gcovr 后就能出数字）：
 
 ## 安装
 
-在插件目录执行（把路径换成你的实际路径）：
+本插件是 DSH 组合包（bundle），运行代码已经提交在 `lib/`，安装时不需要再构建。
 
-```powershell
-dsh plugin --profile desktop add file:D:/1/dsh-data-panel/dsh-data-panel/package
+### 从 Git 安装（任意机器）
+
+DSH 插件页的「添加插件」和 `dsh plugin add` 都接受 pnpm 的安装 spec。本仓库的包在子目录里，**必须带 `&path:`**，否则会报 `not-a-bundle`：
+
+```text
+git+https://github.com/GuoYongQuanJava/dsh-data-panel.git#<完整40位commit>&path:/dsh-data-panel/package
 ```
 
-安装完成后**刷新页面**（Ctrl/Cmd + Shift + R），对话行末尾会出现「面板」按钮。
+`<完整40位commit>` 来自 `git rev-parse HEAD`。固定到 commit 之后，插件页才会把它识别为可更新：
 
-> 跨盘安装（工作区在 D 盘、profile 在 C 盘）是复制而不是硬链接：改完 `lib/` 里的代码要重新装一次才生效。
+```powershell
+dsh plugin --profile desktop add "git+https://github.com/GuoYongQuanJava/dsh-data-panel.git#<完整40位commit>&path:/dsh-data-panel/package"
+```
+
+### 从本地目录安装（开发时）
+
+插件页「添加插件」里填绝对路径，或在仓库根目录执行：
+
+```powershell
+dsh plugin --profile desktop add file:E:/gongzuo/harness/dshCJ/gitcode/dsh-data-panel/dsh-data-panel/package
+```
+
+本地目录是链接/复制该目录，不是打包上传，所以改完 `lib/` 要重新装一次；跨盘（工作区在 D 盘、profile 在 C 盘）时是复制，同样要重装才生效。
+
+### 生效
+
+安装完成后**刷新页面**（Ctrl/Cmd + Shift + R）；提示需要重启时重启 DeepSeek Harness。对话行末尾会出现「面板」按钮。
 
 ## 使用
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-data-panel",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "A test-case panel for DeepSeek Harness: a conversation-view tab with a case table (标识 / 名称 / 类型 / 说明 / 输入 / 预期输出) and a right-sidebar case detail.",
   "type": "module",
   "main": "lib/index.js",
@@ -26,13 +26,11 @@
     "test": "node --test"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20",
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
   },
   "dsh": {
     "manifestVersion": 1,
-    "engines": {
-      "dsh": ">=0.2.2-rc.1 <0.3.0-0"
-    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
@@ -48,6 +46,14 @@
   "peerDependencies": {
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   },
   "license": "MIT"
 }
