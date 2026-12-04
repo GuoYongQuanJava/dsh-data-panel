@@ -1,10 +1,16 @@
 {
   "format": 1,
-  "title": { "en": "GuoYongQuanJava DSH plugins", "zh": "我的 DSH 插件" },
+  "title": {
+    "en": "GuoYongQuanJava DSH plugins",
+    "zh": "我的 DSH 插件"
+  },
   "plugins": [
     {
       "name": "dsh-hello-tools",
-      "title": { "en": "Hello tools", "zh": "问候工具" },
+      "title": {
+        "en": "Hello tools",
+        "zh": "问候工具"
+      },
       "description": {
         "en": "A tiny tool that greets a name; use it to verify an install mounted correctly.",
         "zh": "一个最小的问候工具，用来验证插件是否正常挂载。"
@@ -17,6 +23,19 @@
       },
       "versions": [
         {
+          "version": "0.2.2",
+          "publishTimestamp": 1796376327,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+            "commit": "c27e5518279e02740bab75b31b08c1b507cac654",
+            "path": "dsh-hello-tools"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+          }
+        },
+        {
           "version": "0.2.0",
           "publishTimestamp": 1796368164,
           "source": {
@@ -25,7 +44,9 @@
             "commit": "3e5144e80a9604af17e2f380e70c40547a2701ad",
             "path": "dsh-hello-tools"
           },
-          "engines": { "dsh": ">=0.2.2-rc.1 <0.3.0-0" }
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+          }
         },
         {
           "version": "0.2.1",
@@ -36,13 +57,18 @@
             "commit": "76a73e37edfd4c26cfbb52b4767c07029ed8a827",
             "path": "dsh-hello-tools"
           },
-          "engines": { "dsh": ">=0.2.2-rc.1 <0.3.0-0" }
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+          }
         }
       ]
     },
     {
       "name": "dsh-data-panel",
-      "title": { "en": "Test case panel", "zh": "测试用例面板" },
+      "title": {
+        "en": "Test case panel",
+        "zh": "测试用例面板"
+      },
       "description": {
         "en": "A test-case ledger and run entry inside a conversation tab.",
         "zh": "对话内的测试用例台账与执行入口。"
@@ -63,7 +89,9 @@
             "commit": "3e5144e80a9604af17e2f380e70c40547a2701ad",
             "path": "dsh-data-panel/package"
           },
-          "engines": { "dsh": ">=0.2.2-rc.1 <0.3.0-0" }
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+          }
         }
       ]
     }
