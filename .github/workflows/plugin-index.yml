@@ -1,0 +1,48 @@
+name: plugin-index
+
+# 推送插件代码后，自动把新版本写进 docs/index.json 并提交回来。
+# 前提：版本号已经由你在 package.json 里升好（CI 不会替你改版本号）。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dsh-hello-tools/**'
+      - 'dsh-data-panel/package/**'
+      - 'tools/release.mjs'
+      - '.github/workflows/plugin-index.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugin-index
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # 机器人自己提交索引时不重复跑（提交信息带 [skip ci]）
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 写索引条目
+        run: |
+          node tools/release.mjs dsh-hello-tools --ci
+          node tools/release.mjs dsh-data-panel/package --ci
+
+      - name: 提交索引
+        run: |
+          if git diff --quiet -- docs/index.json; then
+            echo "索引无变化"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/index.json
+          git commit -m "chore: sync plugin index [skip ci]"
+          git push
