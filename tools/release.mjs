@@ -99,10 +99,20 @@ const pathInRepo = pluginDir.slice(repo.length).replace(/\\/g, '/').replace(/^\/
 //    内容变了却没升版本号才报错（绝不让一个版本号悄悄换内容）
 /** Tree id of this plugin inside a commit, or undefined when that commit is unavailable. */
 function pluginTree(sha) {
+  const read = () => execFileSync(
+    'git', ['rev-parse', `${sha}:${pathInRepo}`],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+  ).trim()
   try {
-    return execFileSync('git', ['rev-parse', `${sha}:${pathInRepo}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return read()
   } catch {
-    return undefined
+    // Shallow CI checkouts do not hold the old commit; fetch just that commit and retry once.
+    try {
+      execFileSync('git', ['fetch', '--depth=1', 'origin', sha], { stdio: 'ignore' })
+      return read()
+    } catch {
+      return undefined
+    }
   }
 }
 
