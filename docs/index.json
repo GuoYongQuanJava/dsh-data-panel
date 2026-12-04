@@ -26,6 +26,17 @@
             "path": "dsh-hello-tools"
           },
           "engines": { "dsh": ">=0.2.2-rc.1 <0.3.0-0" }
+        },
+        {
+          "version": "0.2.1",
+          "publishTimestamp": 1796368164,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+            "commit": "76a73e37edfd4c26cfbb52b4767c07029ed8a827",
+            "path": "dsh-hello-tools"
+          },
+          "engines": { "dsh": ">=0.2.2-rc.1 <0.3.0-0" }
         }
       ]
     },
