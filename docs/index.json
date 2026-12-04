@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "title": { "en": "GuoYongQuanJava DSH plugins", "zh": "我的 DSH 插件" },
+  "plugins": [
+    {
+      "name": "dsh-hello-tools",
+      "title": { "en": "Hello tools", "zh": "问候工具" },
+      "description": {
+        "en": "A tiny tool that greets a name; use it to verify an install mounted correctly.",
+        "zh": "一个最小的问候工具，用来验证插件是否正常挂载。"
+      },
+      "author": "GuoYongQuanJava",
+      "homepage": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+      "repository": {
+        "url": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+        "directory": "dsh-hello-tools"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1796368164,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+            "commit": "3e5144e80a9604af17e2f380e70c40547a2701ad",
+            "path": "dsh-hello-tools"
+          },
+          "engines": { "dsh": ">=0.2.2-rc.1 <0.3.0-0" }
+        }
+      ]
+    },
+    {
+      "name": "dsh-data-panel",
+      "title": { "en": "Test case panel", "zh": "测试用例面板" },
+      "description": {
+        "en": "A test-case ledger and run entry inside a conversation tab.",
+        "zh": "对话内的测试用例台账与执行入口。"
+      },
+      "author": "GuoYongQuanJava",
+      "homepage": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+      "repository": {
+        "url": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+        "directory": "dsh-data-panel/package"
+      },
+      "versions": [
+        {
+          "version": "0.6.1",
+          "publishTimestamp": 1796368164,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+            "commit": "3e5144e80a9604af17e2f380e70c40547a2701ad",
+            "path": "dsh-data-panel/package"
+          },
+          "engines": { "dsh": ">=0.2.2-rc.1 <0.3.0-0" }
+        }
+      ]
+    }
+  ]
+}
