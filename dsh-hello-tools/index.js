@@ -11,7 +11,7 @@
 export const name = 'hello-tools'
 export const inject = ['tools']
 
-const VERSION = '0.1.0'
+const VERSION = '0.2.0'
 
 /**
  * Build the greeting.
@@ -30,7 +30,7 @@ function greet(args) {
  */
 export function apply(ctx) {
   ctx.tools.register({
-    name: 'say_hello',
+    name: 'hello_tools_ping',
     description: 'Return a friendly greeting for a name. Use it to check that the hello-tools bundle is mounted.',
     parameters: {
       type: 'object',

@@ -1,6 +1,6 @@
 # dsh-hello-tools
 
-最小可安装的 DSH 组合包（bundle）：注册一个 `say_hello` 工具，用来验证「从 Git 安装插件」这条链路是通的。
+最小可安装的 DSH 组合包（bundle）：注册一个 `hello_tools_ping` 工具，用来验证「从 Git 安装插件」这条链路是通的。工具名带包名前缀，避免和别的插件重名互相遮蔽。
 
 - 零依赖、零构建：入口 `index.js` 只导出 `apply`，工具定义直接写 JSON Schema。
 - 一个插件行 `hello-tools`，可在插件页单独开关。
@@ -18,8 +18,8 @@ git+https://github.com/GuoYongQuanJava/dsh-data-panel.git#<完整40位commit>&pa
 装好并启用后，在任意会话里让 Agent 调用 `say_hello`：
 
 ```text
-say_hello({ "name": "DSH" })
-→ Hello, DSH! — dsh-hello-tools 0.1.0
+hello_tools_ping({ "name": "DSH" })
+→ Hello, DSH! — dsh-hello-tools 0.2.0
 ```
 
 ## 文件
