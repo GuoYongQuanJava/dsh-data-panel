@@ -15,11 +15,11 @@ git+https://github.com/GuoYongQuanJava/dsh-data-panel.git#<完整40位commit>&pa
 
 ## 验证
 
-装好并启用后，在任意会话里让 Agent 调用 `say_hello`：
+装好并启用后，在任意会话里让 Agent 调用 `hello_tools_ping`：
 
 ```text
 hello_tools_ping({ "name": "DSH" })
-→ Hello, DSH! — dsh-hello-tools 0.2.0
+→ Hello, DSH! — dsh-hello-tools 0.2.2
 ```
 
 ## 文件

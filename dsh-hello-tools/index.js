@@ -11,7 +11,7 @@
 export const name = 'hello-tools'
 export const inject = ['tools']
 
-const VERSION = '0.2.0'
+const VERSION = '0.2.2'
 
 /**
  * Build the greeting.
