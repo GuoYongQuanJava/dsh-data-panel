@@ -1,0 +1,30 @@
+{
+  "name": "dsh-dash-panel",
+  "version": "0.1.0",
+  "description": "实验数据辅助分析 · 在 DeepSeek Harness 右侧栏查看 ACMI 报告并与对话联动",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "dashboard", "vendor/runtime.zip", "cordis.patch.yml", "README.md"],
+  "scripts": {"test": "node --test test/host.test.js"},
+  "engines": {"node": ">=20", "dsh": ">=0.2.2-rc.1 <0.3.0-0"},
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {"patch": "./cordis.patch.yml"},
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "peerDependencies": {"react": "^18.2.0"},
+  "peerDependenciesMeta": {"react": {"optional": true}}
+}
