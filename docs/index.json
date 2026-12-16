@@ -114,11 +114,11 @@
       "versions": [
         {
           "version": "0.1.0",
-          "publishTimestamp": 1797414882,
+          "publishTimestamp": 1797416070,
           "source": {
             "type": "git",
             "url": "https://github.com/GuoYongQuanJava/dsh-data-panel",
-            "commit": "5583adda18d21b907c1b04cf17dbd9d48df431e4",
+            "commit": "23bd45aa89d772caaf03e05deb5813ed1abd18b9",
             "path": "dsh-dash-panel"
           },
           "engines": {
