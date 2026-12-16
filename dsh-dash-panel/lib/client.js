@@ -6,10 +6,10 @@ window.__ModuleLoader__.load({
     const kind = "dash-panel-board"
     const title = "实验数据辅助分析"
 
-    async function api(op,sessionId) {
+    async function api(op,sessionId,requestId) {
       const response = await fetch("/dash-panel/api", {
         method:"POST", headers:{"Content-Type":"application/json","X-Dash-Panel":"1"},
-        body:JSON.stringify({op,sessionId})
+        body:JSON.stringify({op,sessionId,requestId})
       })
       const result = await response.json()
       if (!response.ok) throw Error(result.error || "服务连接失败")
@@ -104,7 +104,11 @@ window.__ModuleLoader__.load({
         async function poll() {
           try {
             const id = active()
-            if (sidebar && id && (await api("poll",id)).open && !stopped && active() === id) open()
+            if (!sidebar || !id) return
+            const pending = await api("poll",id)
+            if (pending.open && !stopped && active() === id && open()) {
+              await api("ack",id,pending.requestId)
+            }
           } catch { /* Better Sidebar can mount later than the tab. */ }
           finally { if (!stopped) timer = setTimeout(poll,1500) }
         }

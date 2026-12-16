@@ -1,7 +1,6 @@
 """Per-workspace uploads and last report pointers. No data in the plugin directory."""
 from contextlib import contextmanager, closing
 from datetime import datetime, timezone
-import json
 import os
 from pathlib import Path
 import sqlite3
@@ -23,12 +22,12 @@ def database():
         yield db
 
 
-def save(filename, raw, source=None):
+def save(filename, raw):
     entry = dict(id=uuid4().hex, filename=filename,
                  uploaded_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
     with database() as db:
         db.execute("INSERT INTO uploads VALUES (:id,:filename,:uploaded_at,:content,:source)",
-                   dict(entry, content=raw, source=json.dumps(source)))
+                   dict(entry, content=raw, source=None))
     return entry
 
 
@@ -40,7 +39,8 @@ def entries():
 
 def remember(session, ident):
     with database() as db:
-        db.execute("INSERT OR REPLACE INTO reports VALUES (?,?)", (session, ident))
+        return db.execute("INSERT OR REPLACE INTO reports SELECT ?,id FROM uploads WHERE id=?",
+                          (session, ident)).rowcount
 
 
 def previous(session):

@@ -36,7 +36,10 @@ with TemporaryDirectory() as folder, sync_playwright() as pw:
     try:
         item = send(action='load',path='chat.acmi')
         assert send(op='poll',sessionId='wrong')['open'] is False
-        assert send(op='poll',sessionId='demo')['open'] is True
+        first = send(op='poll',sessionId='demo')
+        assert first['open'] and send(op='poll',sessionId='demo')['open'], 'Lost request before sidebar opened'
+        send(op='ack',sessionId='demo',requestId=first['requestId'])
+        assert not send(op='poll',sessionId='demo')['open']
         assert send(action='summary')['points']==3
         browser = pw.chromium.launch(channel='msedge',headless=True)
         page = browser.new_page(viewport={'width':510,'height':820})
@@ -51,6 +54,24 @@ with TemporaryDirectory() as folder, sync_playwright() as pw:
         page.locator('#reset-time').click()
         page.wait_for_function("() => document.querySelector('#chart .js-plotly-plot').data[0].y.length===3")
         assert send(action='restore',id=item['history_id'])['points']==3
+        with page.expect_file_chooser(timeout=3000) as picker:
+            page.locator('#upload').click()
+        picker.value.set_files(str(Path(folder)/'chat.acmi'))
+        expect(page.locator('#filename')).to_have_text('chat.acmi')
+        page.locator('#cancel').click()
+        send(action='request_delete',id=item['history_id'])
+        dialog = page.get_by_role('dialog')
+        expect(dialog).to_contain_text('原文件保留')
+        page.keyboard.press('Escape')
+        expect(dialog).to_have_count(0)
+        assert len(send(action='history'))==1
+        page.locator('#history-toggle').click()
+        page.locator('.history-delete').first.click()
+        dialog.get_by_text('确认删除').click()
+        expect(page.locator('#history-status')).to_have_text('暂无历史数据')
+        assert (Path(folder)/'chat.acmi').read_bytes()==SAMPLE
+        with page.expect_file_chooser(timeout=3000):
+            page.locator('#choose-file').click()
         browser.close()
         print("Tool → file → open → summary → chart → time range → reset → restore OK")
     finally:

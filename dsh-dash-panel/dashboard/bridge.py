@@ -11,11 +11,22 @@ import threading
 from statistics import mean
 
 import history_store as store
-import native
+
 from reader import LIMIT
+
+critical = threading.Lock()
+
+
+def watch_parent():
+    # Start before importing Dash or restoring a potentially large previous report.
+    sys.stdin.buffer.read(1)
+    with critical:
+        os._exit(0)
+
 
 if __name__ == "__main__":
     config = json.loads(sys.stdin.buffer.readline())
+    threading.Thread(target=watch_parent,daemon=True).start()
     os.environ["ACMI_HISTORY_DB"] = config["db"]
     os.environ["PANEL_PREFIX"] = "/" + secrets.token_urlsafe(32) + "/"
 
@@ -29,14 +40,17 @@ def snapshot(path):
             or ":" in str(path)[2:] or path.resolve() != path):
         raise ValueError("请选择本地 ACMI 原文件，不能使用链接或网络路径。")
     with path.open("rb") as f:
-        info = os.fstat(f.fileno())
-        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= LIMIT or not info.st_ino:
-            raise ValueError("需要有效的 ACMI 文件，大小上限 32 MiB。")
-        raw = f.read(LIMIT + 1)
-        identity = [info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size]
-        if len(raw) != info.st_size:
-            raise ValueError("文件正在变化，请稍后重试。")
-        return raw, dict(path=str(path), identity=identity)
+        return read_file(f)
+
+
+def read_file(f):
+    info = os.fstat(f.fileno())
+    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= LIMIT:
+        raise ValueError("需要有效的 ACMI 文件，大小上限 32 MiB。")
+    raw = f.read(LIMIT + 1)
+    if len(raw) != info.st_size:
+        raise ValueError("文件正在变化，请稍后重试。")
+    return raw
 
 
 def describe(result):
@@ -66,7 +80,7 @@ class Panel:
     def __init__(self, root, session):
         self.root = Path(root).resolve() if root else None
         self.session = session
-        self.key = self.ident = self.pending = self.selection = None
+        self.key = self.ident = self.pending = None
         self.chart = {}
         self.revision = 0
         self.lock = threading.RLock()
@@ -76,7 +90,10 @@ class Panel:
 
     def activate(self, key, ident):
         with self.lock:
-            store.remember(self.session, ident)
+            if not store.remember(self.session, ident):
+                with app.LOCK:
+                    app.CACHE.pop(key, None)
+                raise ValueError("记录已删除，无法继续加载。")
             self.key, self.ident = key, ident
             self.chart = {}
             self.revision += 1
@@ -120,8 +137,8 @@ class Panel:
             path = Path(os.path.abspath(self.root / data["path"]))
             if not path.is_relative_to(self.root):
                 raise ValueError("不能读取工作区以外的文件。")
-            raw, source = snapshot(path)
-            return self.consume(app.analyze_stream(path.name, raw, source=source, on_ready=self.activate))
+            raw = snapshot(path)
+            return self.consume(app.analyze_stream(path.name, raw, on_ready=self.activate))
         if action == "restore":
             return self.restore(existing(data.get("id")))
         if action == "summary":
@@ -154,29 +171,14 @@ class Panel:
                 return chart
         if action == "request_delete":
             row = existing(data.get("id"))
-            self.pending = row["id"]
-            return {"pending": "请在 Windows 确认框中核对路径，尚未删除。"}
+            self.pending = dict(id=row["id"],filename=row["filename"],uploaded_at=row["uploaded_at"])
+            return {"pending": "请在分析页面确认删除历史副本，原文件保留。"}
         raise ValueError("未知操作。")
 
     def remove(self, ident):
-        row = existing(ident)
-        source = json.loads(row["source"])
-        path = Path(source["path"]) if source else None
-        def matches():
-            try:
-                return path and snapshot(path) == (row["content"], source)
-            except (OSError, ValueError):
+        with critical:
+            if not store.delete(ident):
                 return False
-        target = matches()
-        detail = (f"同时将以下原文件移入回收站？\n\n{path}" if target else
-                  f"原文件位置未知、已变化或不可用，仅删除本机副本。\n{path or ''}")
-        if not native.confirm(f"删除历史记录和保存的副本？\n{row['filename']} · {row['uploaded_at']}\n\n{detail}"):
-            return False
-        if target:
-            if not matches():
-                raise ValueError("文件已经变化，取消删除。")
-            native.recycle(path)
-        store.delete(ident)
         with app.LOCK:
             for key, item in list(app.CACHE.items()):
                 if item.get("history_id") == ident:
@@ -211,25 +213,11 @@ def routes(panel, secret):
     def state():
         return panel.state()
 
-    @server.post("/pick")
-    def pick():
-        path = native.choose()
-        if not path:
-            return {}
-        raw, source = snapshot(path)
-        ticket = secrets.token_urlsafe(24)
-        panel.selection = (ticket, raw, source)
-        return dict(ticket=ticket, name=path.name, size=len(raw))
-
-    @server.post("/selected")
-    def selected():
-        ticket = request.get_json().get("ticket")
-        with panel.lock:
-            if not panel.selection or panel.selection[0] != ticket:
-                raise ValueError("文件选择已过期，请重新选择。")
-            _, raw, source = panel.selection
-            panel.selection = None
-        return app.analyze_stream(Path(source["path"]).name, raw, source=source, on_ready=panel.activate)
+    @server.post("/dismiss")
+    def dismiss():
+        if panel.pending and panel.pending["id"] == request.get_json().get("id"):
+            panel.pending = None
+        return {}
 
     @server.post("/analysis")
     def upload():
@@ -237,16 +225,7 @@ def routes(panel, secret):
         if not name.lower().endswith(".acmi") or not 0 < (request.content_length or 0) <= LIMIT:
             raise ValueError("请选择 32 MiB 以内的 ACMI 文件。")
         raw = request.get_data(cache=False)
-        # Browser drops do not reveal a reliable path. Only associate a separately
-        # selected original if both the filename and the entire content match.
-        source = None
-        if request.headers.get("X-Link-Original") == "yes":
-            path = native.choose()
-            if path:
-                content, source = snapshot(path)
-                if path.name != name or content != raw:
-                    raise ValueError("所选原文件与拖入文件不一致。")
-        return app.analyze_stream(name, raw, source=source, on_ready=panel.activate)
+        return app.analyze_stream(name, raw, on_ready=panel.activate)
 
     @server.get("/history")
     def history():
@@ -255,7 +234,9 @@ def routes(panel, secret):
     @server.route("/history/<ident>", methods=["POST","DELETE"])
     def item(ident):
         if request.method == "DELETE":
-            if panel.pending == ident:
+            if request.headers.get("X-Confirm-History") != ident:
+                abort(403)
+            if panel.pending and panel.pending["id"] == ident:
                 panel.pending = None
             return {"deleted":panel.remove(ident)}
         row = existing(ident)
@@ -283,11 +264,6 @@ def serve():
     with make_server("127.0.0.1", 0, protected, threaded=True) as http:
         host = f"127.0.0.1:{http.server_port}"
         print("http://" + host + prefix, flush=True)
-        # The pipe closes even if Harness crashes. No detached background server.
-        def watch_parent():
-            sys.stdin.buffer.read(1)
-            http.shutdown()
-        threading.Thread(target=watch_parent,daemon=True).start()
         http.serve_forever(poll_interval=.2)
 
 

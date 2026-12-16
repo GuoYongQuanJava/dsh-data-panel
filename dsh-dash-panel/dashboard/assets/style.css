@@ -230,3 +230,10 @@ footer{padding:23px;text-align:center}
  .gap-notes td,.gap-notes th{padding:8px 12px}
  .stat strong{font-size:22px}
 }
+.delete-confirm{box-sizing:border-box;margin:auto;width:min(390px,92%);border:0;border-radius:16px;padding:24px;color:#182842;background:white;box-shadow:0 18px 60px #101c3540}
+.delete-confirm::backdrop{background:#101c355c}
+.delete-confirm h3{margin:0 0 18px;font-size:18px}
+.delete-confirm strong,.delete-confirm small{display:block;overflow-wrap:anywhere}
+.delete-confirm small,.delete-confirm p{color:#52617a;margin:6px 0 16px}
+.delete-confirm form{display:flex;justify-content:flex-end;gap:10px}
+.delete-confirm .danger{background:#ba3037;border-color:#ba3037;color:white}

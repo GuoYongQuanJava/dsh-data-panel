@@ -92,7 +92,7 @@ def publish(result):
     return key
 
 
-def analyze_stream(filename, raw, history=None, source=None, on_ready=None):
+def analyze_stream(filename, raw, history=None, on_ready=None):
 
     def event(**data):
         return json.dumps(data, ensure_ascii=False) + "\n"
@@ -106,7 +106,7 @@ def analyze_stream(filename, raw, history=None, source=None, on_ready=None):
             if history is None:
                 yield event(percent=98, stage="保存到本机历史数据")
                 try:
-                    entry = history_store.save(filename, raw, source)
+                    entry = history_store.save(filename, raw)
                 except (sqlite3.Error, OSError):
                     yield event(error="历史保存失败，请检查本机存储空间和写入权限后重试。")
                     return

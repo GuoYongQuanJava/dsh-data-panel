@@ -72,6 +72,10 @@ export class Workers {
     const workspace = digest(root ? resolve(root).toLowerCase() : 'session:'+id)
     const key = workspace + ':' + id
     let item = this.items.get(key)
+    if (item?.stopping) {
+      await item.stopping
+      return this.ensure({id,root})
+    }
     if (!item) {
       item = {secret:randomBytes(32).toString('hex'),busy:0}
       this.items.set(key,item)
@@ -103,19 +107,25 @@ export class Workers {
     } finally { item.last = Date.now(); item.busy-- }
   }
 
+  stop(item) {
+    if (!item.child || item.stopping || item.child.exitCode !== null) return
+    item.stopping = new Promise(done => {
+      const timer = setTimeout(() => item.child.kill(),10000)
+      timer.unref()
+      item.child.once('exit', () => { clearTimeout(timer); done() })
+      item.child.stdin.end()
+    })
+  }
+
   sweep(now=Date.now()) {
-    for (const [key,item] of this.items) {
-      if (!item.busy && now-item.last > 300000) {
-        this.items.delete(key)
-        item.child?.stdin.end()
-      }
+    for (const item of this.items.values()) {
+      if (!item.busy && now-item.last > 300000) this.stop(item)
     }
   }
 
   dispose() {
     this.closed = true
     clearInterval(this.timer)
-    for (const item of this.items.values()) item.child?.stdin.end()
-    this.items.clear()
+    for (const item of this.items.values()) this.stop(item)
   }
 }
