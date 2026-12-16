@@ -58,4 +58,3 @@ def delete(entry_id):
     with database() as db:
         db.execute("DELETE FROM reports WHERE upload=?", (entry_id,))
         return db.execute("DELETE FROM uploads WHERE id=?", (entry_id,)).rowcount
-

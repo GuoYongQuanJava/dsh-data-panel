@@ -90,4 +90,3 @@ class Panel(unittest.TestCase):
         with patch.object(self.b.native,'confirm',return_value=False):
             self.assertEqual(client.delete('/history/'+self.id).json,{'deleted':False})
         self.assertTrue(self.path.exists())
-

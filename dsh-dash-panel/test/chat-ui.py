@@ -56,4 +56,3 @@ with TemporaryDirectory() as folder, sync_playwright() as pw:
     finally:
         proc.stdin.close()
         assert proc.wait(timeout=8) == 0
-

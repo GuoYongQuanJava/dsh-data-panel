@@ -50,4 +50,3 @@ test('DSH mounts independent tool and endpoint, no agent-selected session or arb
   await assert.rejects(tool.execute({action:'summary',sessionId:'a'},{}),/会话/)
   for (const fn of cleanup) fn?.()
 })
-

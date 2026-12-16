@@ -66,4 +66,3 @@ def recycle(path):
         if op.value:
             call(op, 2)
         ole.CoUninitialize()
-

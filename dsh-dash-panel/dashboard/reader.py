@@ -67,4 +67,3 @@ def read_acmi(raw: bytes) -> tuple[AcmiRows, list[str]]:
     if "Base64 解码" not in steps:
         steps.append("无需解码")
     return rows, steps
-

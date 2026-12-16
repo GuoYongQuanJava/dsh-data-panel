@@ -43,4 +43,3 @@ with sync_playwright() as pw:
         assert any(r.get('op')=='poll' for r in polls), 'No active session polling for chat actions'
     print('Harness sidebar OK')
     browser.close()
-
