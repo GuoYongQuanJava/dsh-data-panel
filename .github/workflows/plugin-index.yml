@@ -8,6 +8,7 @@ on:
     paths:
       - 'dsh-hello-tools/**'
       - 'dsh-data-panel/package/**'
+      - 'dsh-dash-panel/**'
       - 'tools/release.mjs'
       - '.github/workflows/plugin-index.yml'
 
@@ -37,6 +38,7 @@ jobs:
         run: |
           node tools/release.mjs dsh-hello-tools --ci
           node tools/release.mjs dsh-data-panel/package --ci
+          node tools/release.mjs dsh-dash-panel --ci
 
       - name: 提交索引
         run: |

@@ -94,6 +94,38 @@
           }
         }
       ]
+    },
+    {
+      "name": "dsh-dash-panel",
+      "title": {
+        "en": "Experiment Data Analysis",
+        "zh": "实验数据辅助分析"
+      },
+      "description": {
+        "en": "Explore ACMI files in the right sidebar with chat controls. Windows x64.",
+        "zh": "右侧栏 ACMI 数据分析与对话联动，适用于 Windows x64。"
+      },
+      "author": "GuoYongQuanJava",
+      "homepage": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+      "repository": {
+        "url": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+        "directory": "dsh-dash-panel"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797414882,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/GuoYongQuanJava/dsh-data-panel",
+            "commit": "5583adda18d21b907c1b04cf17dbd9d48df431e4",
+            "path": "dsh-dash-panel"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+          }
+        }
+      ]
     }
   ]
 }
